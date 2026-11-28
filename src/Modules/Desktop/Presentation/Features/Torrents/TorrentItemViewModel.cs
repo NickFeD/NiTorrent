@@ -21,6 +21,11 @@ public partial class TorrentItemViewModel : ObservableObject, IDisposable
 
     public Guid Id => _item.Id;
 
+    public Task<IReadOnlyList<TorrentFileEntry>> GetSelectedFilesAsync(CancellationToken ct = default)
+        => _torrentsModule is ITorrentFilesQuery query
+            ? query.GetSelectedFilesAsync(Id, ct)
+            : throw new InvalidOperationException("Torrent file information is unavailable.");
+
     public string Size => SizeFormatter.FormatBytes(_item.Size);
     public string SizeDetailsText => $"{Size} ({_item.Size:N0} байт)";
     public string Name => _item.Name;

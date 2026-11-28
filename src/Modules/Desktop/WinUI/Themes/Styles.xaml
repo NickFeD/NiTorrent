@@ -6,4 +6,19 @@
 
     <Thickness x:Key="ContentPageMargin">40,48,0,0</Thickness>
     <Thickness x:Key="ContentPagePadding">0,0,40,0</Thickness>
+
+    <x:Double x:Key="SettingsActionMinWidth">130</x:Double>
+
+    <Style x:Key="SettingsScrollViewStyle" TargetType="ScrollView">
+        <Setter Property="HorizontalScrollMode" Value="Disabled" />
+        <Setter Property="HorizontalScrollBarVisibility" Value="Hidden" />
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
+
+    <Style x:Key="SettingsPanelStyle" TargetType="StackPanel">
+        <Setter Property="MaxWidth" Value="900" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="24" />
+        <Setter Property="Spacing" Value="8" />
+    </Style>
 </ResourceDictionary>

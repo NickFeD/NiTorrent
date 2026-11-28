@@ -10,6 +10,11 @@ public sealed record TorrentListItem(Guid Id, string InfoHash, string Name, stri
 
 public sealed record BulkTorrentOutcome(int Applied, IReadOnlyList<Guid> Failed);
 
+public interface ITorrentFilesQuery
+{
+    Task<IReadOnlyList<TorrentFileEntry>> GetSelectedFilesAsync(Guid id, CancellationToken ct = default);
+}
+
 public interface ITorrentsModule
 {
     event Action? EngineStateChanged;

@@ -9,12 +9,9 @@
       xmlns:views="using:NiTorrent.App.Views"
       dev:BreadcrumbNavigator.IsHeaderVisible="True"
       mc:Ignorable="d">
-    <ScrollView Margin="{ThemeResource ContentPageMargin}"
-                Padding="{ThemeResource ContentPagePadding}"
-                VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="10"
-                    dev:PanelAttach.ChildrenTransitions="Default"
-                    Spacing="8">
+    <ScrollView Style="{StaticResource SettingsScrollViewStyle}">
+        <StackPanel Style="{StaticResource SettingsPanelStyle}"
+                    dev:PanelAttach.ChildrenTransitions="Default">
             <InfoBar IsOpen="{x:Bind ViewModel.HasUnsavedChanges, Mode=OneWay}"
                      IsClosable="False"
                      Severity="Informational"
@@ -47,10 +44,10 @@
                 <StackPanel Orientation="Horizontal"
                             HorizontalAlignment="Right"
                             Spacing="10">
-                    <Button MinWidth="130"
+                    <Button MinWidth="{StaticResource SettingsActionMinWidth}"
                             Content="Перезагрузить"
                             Command="{x:Bind ViewModel.ReloadCommand}" />
-                    <Button MinWidth="130"
+                    <Button MinWidth="{StaticResource SettingsActionMinWidth}"
                             Content="Применить"
                             Style="{ThemeResource AccentButtonStyle}"
                             Command="{x:Bind ViewModel.SaveCommand}"

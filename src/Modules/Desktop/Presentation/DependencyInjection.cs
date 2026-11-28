@@ -23,6 +23,8 @@ public static class DependencyInjection
         services.AddTransient<ITorrentItemViewModelFactory, TorrentItemViewModelFactory>();
         services.AddTransient<TorrentPreviewViewModel>();
         services.AddTransient<TorrentDetailsViewModel>();
+        services.AddTransient<TorrentPeersViewModel>();
+        services.AddTransient<TorrentTrackersViewModel>();
         return services;
     }
 }

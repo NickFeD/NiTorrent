@@ -10,6 +10,26 @@ namespace NiTorrent.Lifecycle.Tests;
 public sealed class ModuleContractTests
 {
     [Fact]
+    public async Task SelectedFilesQueryExcludesSkippedFilesAndReturnsDetachedCopies()
+    {
+        await using var f = new SessionFixture();
+        var item = await f.AddAsync();
+        item.FileEntries = [new("folder/download.bin", 10, true), new("folder/skip.bin", 20, false)];
+        await f.Repository.UpdateAsync(item, default);
+        var query = Assert.IsAssignableFrom<ITorrentFilesQuery>(f.Host.Services.GetRequiredService<ITorrentsModule>());
+
+        var selected = Assert.Single(await query.GetSelectedFilesAsync(item.Id));
+        Assert.Equal("folder/download.bin", selected.FullPath);
+        selected.IsSelected = false;
+        Assert.True(Assert.Single(await query.GetSelectedFilesAsync(item.Id)).IsSelected);
+
+        item.FileEntries[0].IsSelected = false;
+        await f.Repository.UpdateAsync(item, default);
+        Assert.Empty(await query.GetSelectedFilesAsync(item.Id));
+        Assert.Equal(0, f.Engine.Attempts);
+    }
+
+    [Fact]
     public async Task PreviewAndAddKeepSelectionDetachedAndDetectDuplicatesBeforeEngineStartup()
     {
         await using var f = new SessionFixture();

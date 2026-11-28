@@ -6,7 +6,11 @@ public enum TorrentObservationKind { Summary, Collection, Torrent, Peers, Tracke
 public enum TorrentConnectionState { Waiting, Connected, Disconnected, Unsupported }
 public sealed record TorrentObservationRequest(TorrentObservationKind Kind, Guid? TorrentId = null);
 public sealed record TorrentObservationSnapshot(IReadOnlyDictionary<Guid, TorrentRuntimeStatus> Statuses,
-    long DownloadSpeed, long UploadSpeed, TorrentConnectionState Connection, string? Message = null);
+    long DownloadSpeed, long UploadSpeed, TorrentConnectionState Connection, string? Message = null)
+{
+    public TorrentPeersSnapshot? Peers { get; init; }
+    public TorrentTrackersSnapshot? Trackers { get; init; }
+}
 
 public interface ITorrentObservations
 {

@@ -1,16 +1,47 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 
+using NiTorrent.Torrents.Contracts;
+
 namespace NiTorrent.Presentation.Features.Torrents;
 
 public sealed class TorrentTrackerItemViewModel : ObservableObject
 {
-    public string Key { get; }
+    public string Key { get; } = "";
+    public string TierText { get; private set; } = "";
+    public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
+
+    public TorrentTrackerItemViewModel() { }
+    public TorrentTrackerItemViewModel(TorrentTrackerSnapshot snapshot)
+    {
+        Key = snapshot.Key;
+        Update(snapshot);
+    }
+
+    public void Update(TorrentTrackerSnapshot snapshot)
+    {
+        Uri = snapshot.Uri;
+        TierText = $"Группа {snapshot.Tier}";
+        OnPropertyChanged(nameof(TierText));
+        Status = snapshot.Status switch
+        {
+            TorrentTrackerStatus.Connecting => "Обращение…",
+            TorrentTrackerStatus.Working => "Работает",
+            TorrentTrackerStatus.Offline => "Недоступен",
+            TorrentTrackerStatus.InvalidResponse => "Некорректный ответ",
+            _ => snapshot.LastAnnounceAgo is null ? "Ещё не обращались" : "Состояние неизвестно"
+        };
+        LastAnnounce = snapshot.LastAnnounceAgo is { } last ? $"{FormatDuration(last)} назад" : "—";
+        NextAnnounce = snapshot.NextAnnounceIn is { } next
+            ? next <= TimeSpan.Zero ? "Ожидается" : $"через {FormatDuration(next)}" : "—";
+        Message = !string.IsNullOrWhiteSpace(snapshot.Failure) ? snapshot.Failure
+            : !string.IsNullOrWhiteSpace(snapshot.Warning) ? snapshot.Warning : "";
+    }
 
     private string _uri = string.Empty;
     private string _status = "Unknown";
     private string _lastAnnounce = "—";
     private string _nextAnnounce = "—";
-    private string _message = "—";
+    private string _message = "";
 
     public string Uri
     {
@@ -39,27 +70,11 @@ public sealed class TorrentTrackerItemViewModel : ObservableObject
     public string Message
     {
         get => _message;
-        private set => SetProperty(ref _message, value);
+        private set
+        {
+            if (SetProperty(ref _message, value)) OnPropertyChanged(nameof(HasMessage));
+        }
     }
-
-    //public TorrentTrackerItemViewModel(TorrentTrackerSnapshot snapshot)
-    //{
-    //    Key = snapshot.Key;
-    //    Update(snapshot);
-    //}
-
-    //public void Update(TorrentTrackerSnapshot snapshot)
-    //{
-    //    Uri = snapshot.Uri;
-    //    Status = snapshot.Status;
-    //    LastAnnounce = FormatDuration(snapshot.LastAnnounceAgo);
-    //    NextAnnounce = FormatDuration(snapshot.NextAnnounceIn);
-    //    Message = !string.IsNullOrWhiteSpace(snapshot.Failure)
-    //        ? snapshot.Failure!
-    //        : !string.IsNullOrWhiteSpace(snapshot.Warning)
-    //            ? snapshot.Warning!
-    //            : "—";
-    //}
 
     private static string FormatDuration(TimeSpan? value)
     {
@@ -67,11 +82,11 @@ public sealed class TorrentTrackerItemViewModel : ObservableObject
             return "—";
 
         if (value.Value.TotalHours >= 1)
-            return $"{(int)value.Value.TotalHours}h {value.Value.Minutes}m";
+            return $"{(int)value.Value.TotalHours} ч {value.Value.Minutes} мин";
 
         if (value.Value.TotalMinutes >= 1)
-            return $"{(int)value.Value.TotalMinutes}m {value.Value.Seconds}s";
+            return $"{(int)value.Value.TotalMinutes} мин {value.Value.Seconds} с";
 
-        return $"{Math.Max(0, value.Value.Seconds)}s";
+        return $"{Math.Max(0, value.Value.Seconds)} с";
     }
 }

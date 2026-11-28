@@ -4,7 +4,8 @@
     x:Name="Root"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:converters="using:NiTorrent.App.Converters">
+    xmlns:converters="using:NiTorrent.App.Converters"
+    xmlns:local="using:NiTorrent.App.Views.Torrents">
 
     <UserControl.Resources>
         <converters:TorrentStateToBadgeStyleConverter x:Key="TorrentStateToBadgeStyleConverter"/>
@@ -263,11 +264,19 @@
                 </ScrollViewer>
 
                 <Grid x:Name="FilesPane"
-                      Visibility="Collapsed"/>
+                      Visibility="Collapsed" RowDefinitions="*,Auto">
+                    <local:TorrentFileTree x:Name="FilesTree" SelectionVisibility="Collapsed" />
+                    <TextBlock x:Name="FilesStatus" Grid.Row="1" TextWrapping="Wrap"
+                               Style="{StaticResource TorrentMutedTextBlockStyle}" />
+                </Grid>
                 <Grid x:Name="PeersPane"
-                      Visibility="Collapsed"/>
+                      Visibility="Collapsed">
+                    <local:TorrentPeersView x:Name="PeersView" />
+                </Grid>
                 <Grid x:Name="TrackersPane"
-                      Visibility="Collapsed"/>
+                      Visibility="Collapsed">
+                    <local:TorrentTrackersView x:Name="TrackersView" />
+                </Grid>
                 </Grid>
 
                 <Border Grid.Row="4"

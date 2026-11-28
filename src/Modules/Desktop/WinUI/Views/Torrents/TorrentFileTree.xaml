@@ -1,0 +1,34 @@
+<UserControl x:Class="NiTorrent.App.Views.Torrents.TorrentFileTree"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:tree="using:NiTorrent.Presentation.Features.Torrents.Tree"
+             x:Name="Control">
+    <Border CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <TreeView ItemsSource="{x:Bind ItemsSource, Mode=OneWay}"
+                      Expanding="OnExpanding" CanDragItems="False" CanReorderItems="False"
+                      AllowDrop="False" SelectionMode="None" AutomationProperties.Name="Файлы и папки торрента">
+                <TreeView.ItemTemplate>
+                    <DataTemplate x:DataType="tree:TorrentTreeItemViewModel">
+                        <TreeViewItem ItemsSource="{x:Bind Children}" IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                                      HorizontalContentAlignment="Stretch">
+                            <TreeViewItem.Content>
+                                <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+                                    <CheckBox Loaded="OnFileSelectionLoaded" IsThreeState="True" MinWidth="2" IsEnabled="{x:Bind CanToggle}"
+                                              IsChecked="{x:Bind IsChecked, Mode=OneWay}" Click="OnFileSelectionClick" />
+                                    <Image Grid.Column="1" Width="24" Height="24">
+                                        <Image.Source><SvgImageSource UriSource="{x:Bind IconUri}" /></Image.Source>
+                                    </Image>
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="3" Text="{x:Bind SizeText, Mode=OneWay}" VerticalAlignment="Center" Margin="8,0"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Grid>
+                            </TreeViewItem.Content>
+                        </TreeViewItem>
+                    </DataTemplate>
+                </TreeView.ItemTemplate>
+            </TreeView>
+        </ScrollViewer>
+    </Border>
+</UserControl>

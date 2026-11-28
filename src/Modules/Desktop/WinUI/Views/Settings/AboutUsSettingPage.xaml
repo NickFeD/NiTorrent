@@ -9,12 +9,9 @@
       xmlns:views="using:NiTorrent.App.Views"
       dev:BreadcrumbNavigator.IsHeaderVisible="True"
       mc:Ignorable="d">
-    <ScrollView Margin="{ThemeResource ContentPageMargin}"
-                Padding="{ThemeResource ContentPagePadding}"
-                VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="10"
-                    dev:PanelAttach.ChildrenTransitions="Default"
-                    Spacing="5">
+    <ScrollView Style="{StaticResource SettingsScrollViewStyle}">
+        <StackPanel Style="{StaticResource SettingsPanelStyle}"
+                    dev:PanelAttach.ChildrenTransitions="Default">
             <dev:SettingsExpander Description="Description"
                                   Header="NiTorrent.App"
                                   HeaderIcon="{dev:BitmapIcon Source=Assets/AppIcon.png}"

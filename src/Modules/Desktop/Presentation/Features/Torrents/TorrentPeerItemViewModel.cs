@@ -1,10 +1,33 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 
+using NiTorrent.Torrents.Contracts;
+
 namespace NiTorrent.Presentation.Features.Torrents;
 
 public sealed class TorrentPeerItemViewModel : ObservableObject
 {
-    public string Key { get; }
+    public string Key { get; } = "";
+
+    public TorrentPeerItemViewModel() { }
+    public TorrentPeerItemViewModel(TorrentPeerSnapshot snapshot)
+    {
+        Key = snapshot.Key;
+        Update(snapshot);
+    }
+
+    public void Update(TorrentPeerSnapshot snapshot)
+    {
+        Endpoint = snapshot.Endpoint;
+        Client = string.IsNullOrWhiteSpace(snapshot.Client) ? "—" : snapshot.Client;
+        Progress = snapshot.ProgressPercent is { } progress ? $"{progress:F1}%" : "—";
+        DownloadSpeed = snapshot.DownloadSpeed is { } download ? SizeFormatter.FormatSpeed(download) : "—";
+        UploadSpeed = snapshot.UploadSpeed is { } upload ? SizeFormatter.FormatSpeed(upload) : "—";
+        var flags = new List<string>();
+        if (snapshot.IsSeeder == true) flags.Add("Сид");
+        if (snapshot.IsInterested == true) flags.Add("Запрашивает данные");
+        if (snapshot.IsChoking == true) flags.Add("Ограничивает передачу нам");
+        Flags = flags.Count == 0 ? "—" : string.Join(", ", flags);
+    }
 
     private string _endpoint = string.Empty;
     private string _client = "Unknown";
@@ -56,37 +79,4 @@ public sealed class TorrentPeerItemViewModel : ObservableObject
         private set => SetProperty(ref _flags, value);
     }
 
-    //public TorrentPeerItemViewModel(TorrentPeerSnapshot snapshot)
-    //{
-    //    Key = snapshot.Key;
-    //    Update(snapshot);
-    //}
-
-    //public void Update(TorrentPeerSnapshot snapshot)
-    //{
-    //    Endpoint = string.IsNullOrWhiteSpace(snapshot.Endpoint) ? "<unknown>" : snapshot.Endpoint;
-    //    Client = string.IsNullOrWhiteSpace(snapshot.Client) ? "Unknown" : snapshot.Client;
-    //    Progress = snapshot.ProgressPercent.HasValue ? $"{snapshot.ProgressPercent.Value:F1}%" : "—";
-    //    DownloadSpeed = snapshot.DownloadRateBytesPerSecond.HasValue
-    //        ? SizeFormatter.FormatSpeed(snapshot.DownloadRateBytesPerSecond.Value)
-    //        : "—";
-    //    UploadSpeed = snapshot.UploadRateBytesPerSecond.HasValue
-    //        ? SizeFormatter.FormatSpeed(snapshot.UploadRateBytesPerSecond.Value)
-    //        : "—";
-    //    Ratio = snapshot.Ratio.HasValue ? $"{snapshot.Ratio.Value:F2}" : "—";
-    //    Flags = BuildFlags(snapshot);
-    //}
-
-    //private static string BuildFlags(TorrentPeerSnapshot snapshot)
-    //{
-    //    var flags = new List<string>(3);
-    //    if (snapshot.IsSeeder == true)
-    //        flags.Add("Seeder");
-    //    if (snapshot.IsInterested == true)
-    //        flags.Add("Interested");
-    //    if (snapshot.IsChoking == true)
-    //        flags.Add("Choking");
-
-    //    return flags.Count == 0 ? "—" : string.Join(", ", flags);
-    //}
 }

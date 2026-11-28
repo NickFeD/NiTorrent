@@ -10,7 +10,7 @@ namespace NiTorrent.Application.Torrents;
 
 public sealed class TorrentsModule(ITorrentRepository repository, ITorrentSession session,
     ITorrentMetadataProvider metadata, ITorrentDownloadFactory factory,
-    SetAllTorrentStatesUseCase bulk) : ITorrentsModule, ITorrentsLifetime
+    SetAllTorrentStatesUseCase bulk) : ITorrentsModule, ITorrentsLifetime, ITorrentFilesQuery
 {
     public event Action? EngineStateChanged
     {
@@ -18,6 +18,12 @@ public sealed class TorrentsModule(ITorrentRepository repository, ITorrentSessio
         remove => session.EngineStateChanged -= value;
     }
     public bool IsEngineReady => session.IsEngineReady;
+    public async Task<IReadOnlyList<TorrentFileEntry>> GetSelectedFilesAsync(Guid id, CancellationToken ct = default)
+    {
+        var item = await repository.GetByIdAsync(id, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Torrent not found.");
+        return Array.AsReadOnly(item.FileEntries.Where(file => file.IsSelected).Select(CopyFile).ToArray());
+    }
     public string? EngineError => session.EngineError;
     public async Task<IReadOnlyList<TorrentListItem>> GetAllAsync(CancellationToken ct = default) =>
         Array.AsReadOnly((await repository.GetAllAsync(ct).ConfigureAwait(false)).Select(Map).ToArray());

@@ -1,11 +1,43 @@
 ﻿using NiTorrent.Application.Torrents.Abstract;
 using NiTorrent.Application.Torrents.DTo;
+using NiTorrent.Torrents.Contracts;
+using MonoTorrent.Client;
 
 namespace NiTorrent.Infrastructure.Torrents;
 
-internal class TorrentRuntimeStatusProvider(TorrentEngineCoordinator coordinator, ITorrentRepository repository, ITorrentSession session) : ITorrentRuntimeStatusProvider, ITorrentSummaryProvider
+internal partial class TorrentRuntimeStatusProvider(TorrentEngineCoordinator coordinator, ITorrentRepository repository, ITorrentSession session) : ITorrentRuntimeStatusProvider, ITorrentSummaryProvider, ITorrentPeersProvider, ITorrentTrackersProvider
 {
     private readonly TorrentEngineCoordinator _coordinator = coordinator;
+
+    public async Task<TorrentPeersSnapshot> GetPeersAsync(Guid torrentId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var item = await repository.GetByIdAsync(torrentId, ct).ConfigureAwait(false);
+        if (item is null || item.Status == Domain.Torrents.TorrentDownloadStatus.Deleted)
+            return new(torrentId, [], TorrentConnectionState.Connected, "Торрент удалён");
+        if (session.EngineError is { } error)
+            return new(torrentId, [], TorrentConnectionState.Disconnected, error);
+        session.GetPreparations().TryGetValue(torrentId, out var preparation);
+        if (preparation?.State == TorrentPreparationState.Failed)
+            return new(torrentId, [], TorrentConnectionState.Disconnected, preparation.Error);
+        if (preparation?.State != TorrentPreparationState.Ready || !_coordinator.TryGetTorrent(torrentId, out var manager) || manager is null)
+            return new(torrentId, [], TorrentConnectionState.Waiting, "Торрент подготавливается");
+
+        var peers = await manager.GetPeersAsync().WaitAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var rows = peers.Where(p => p.IsConnected).Select(MapPeer).ToArray();
+        return new(torrentId, Array.AsReadOnly(rows), TorrentConnectionState.Connected);
+    }
+
+    internal static TorrentPeerSnapshot MapPeer(PeerId peer)
+    {
+        var uri = peer.Uri;
+        var host = uri.HostNameType == UriHostNameType.IPv6 ? $"[{uri.Host.Trim('[', ']')}]" : uri.Host;
+        var client = peer.ClientApp.ToString();
+        return new(uri.AbsoluteUri, $"{host}:{uri.Port}", string.IsNullOrWhiteSpace(client) ? null : client,
+            peer.BitField?.PercentComplete, peer.Monitor.DownloadRate, peer.Monitor.UploadRate,
+            peer.IsSeeder, peer.IsInterested, peer.IsChoking);
+    }
 
     public Task<TorrentTransferSummary> GetSummaryAsync(CancellationToken ct)
     {

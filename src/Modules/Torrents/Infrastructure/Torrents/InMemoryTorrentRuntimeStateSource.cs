@@ -8,13 +8,14 @@ using NiTorrent.Torrents.Contracts;
 namespace NiTorrent.Infrastructure.Torrents;
 
 /// <summary>One host-owned collector enabled by demand. The torrent session never depends on it.</summary>
-public sealed class InMemoryTorrentRuntimeStateSource(ITorrentRuntimeStatusProvider provider,
+public sealed partial class InMemoryTorrentRuntimeStateSource(ITorrentRuntimeStatusProvider provider,
     ILogger<InMemoryTorrentRuntimeStateSource> logger) : BackgroundService, ITorrentRuntimeStateSource, ITorrentObservations
 {
     private readonly object _gate = new();
     private readonly SemaphoreSlim _changed = new(0, 1);
     private readonly HashSet<RuntimeObservation> _observations = [];
     private readonly HashSet<Task> _deliveries = [];
+    private readonly Dictionary<TorrentObservationRequest, TorrentObservationSnapshot> _detailSnapshots = [];
     private readonly CancellationTokenSource _shutdown = new();
     private IReadOnlyDictionary<Guid, TorrentRuntimeStatus> _statuses = Empty();
     private TorrentObservationSnapshot _latest = new(Empty(), 0, 0, TorrentConnectionState.Waiting);
@@ -44,7 +45,10 @@ public sealed class InMemoryTorrentRuntimeStateSource(ITorrentRuntimeStatusProvi
             ObjectDisposedException.ThrowIf(_stopping, this);
             var observation = new RuntimeObservation(request, observer, Remove, _shutdown.Token, logger);
             _observations.Add(observation);
-            observation.Publish(Project(request, _latest));
+            observation.Publish(IsDetails(request.Kind) && Supported(request.Kind)
+                ? new(Empty(), 0, 0, TorrentConnectionState.Waiting, request.Kind == TorrentObservationKind.Peers
+                    ? "Получаем сведения о пирах…" : "Получаем сведения о трекерах…")
+                : Project(request, _latest));
             var delivery = observation.RunAsync();
             _deliveries.Add(delivery);
             _ = delivery.ContinueWith(completed => { lock (_gate) _deliveries.Remove(completed); },
@@ -55,18 +59,28 @@ public sealed class InMemoryTorrentRuntimeStateSource(ITorrentRuntimeStatusProvi
     }
     private void Remove(RuntimeObservation observation)
     {
-        lock (_gate) _observations.Remove(observation);
+        lock (_gate)
+        {
+            _observations.Remove(observation);
+            if (IsDetails(observation.Request.Kind) &&
+                !_observations.Any(o => o.Request == observation.Request))
+                _detailSnapshots.Remove(observation.Request);
+        }
         Signal();
     }
     private void Signal()
     {
         try { _changed.Release(); } catch (SemaphoreFullException) { }
     }
-    private static bool Supported(TorrentObservationKind kind) =>
-        kind is TorrentObservationKind.Summary or TorrentObservationKind.Collection or TorrentObservationKind.Torrent;
+    private bool Supported(TorrentObservationKind kind) =>
+        kind is TorrentObservationKind.Summary or TorrentObservationKind.Collection or TorrentObservationKind.Torrent
+        || kind == TorrentObservationKind.Peers && provider is ITorrentPeersProvider
+        || kind == TorrentObservationKind.Trackers && provider is ITorrentTrackersProvider;
+    private static bool IsDetails(TorrentObservationKind kind) =>
+        kind is TorrentObservationKind.Peers or TorrentObservationKind.Trackers;
     private static TorrentObservationSnapshot Project(TorrentObservationRequest request, TorrentObservationSnapshot snapshot)
     {
-        if (!Supported(request.Kind))
+        if (request.Kind is TorrentObservationKind.Peers or TorrentObservationKind.Trackers)
             return new(Empty(), 0, 0, TorrentConnectionState.Unsupported, "Эти данные пока не поддерживаются выбранным адаптером движка.");
         if (request.Kind == TorrentObservationKind.Summary) return snapshot with { Statuses = Empty() };
         if (request.Kind == TorrentObservationKind.Torrent)
@@ -89,15 +103,22 @@ public sealed class InMemoryTorrentRuntimeStateSource(ITorrentRuntimeStatusProvi
                     await _changed.WaitAsync(stoppingToken).ConfigureAwait(false);
                     continue;
                 }
-                try { Publish(await CollectAsync(observers, stoppingToken).ConfigureAwait(false)); }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
-                catch (Exception ex)
+                var general = observers.Where(o => !IsDetails(o.Request.Kind)).ToArray();
+                if (general.Length > 0)
                 {
-                    logger.LogWarning(ex, "Status observation failed; will retry while observed");
-                    TorrentObservationSnapshot stale;
-                    lock (_gate) stale = _latest with { Connection = TorrentConnectionState.Disconnected, Message = "Связь потеряна" };
-                    Publish(stale);
+                    try { Publish(await CollectAsync(general, stoppingToken).ConfigureAwait(false)); }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning(ex, "Status observation failed; will retry while observed");
+                        TorrentObservationSnapshot stale;
+                        lock (_gate) stale = _latest with { Connection = TorrentConnectionState.Disconnected, Message = "Связь потеряна" };
+                        Publish(stale);
+                    }
                 }
+                foreach (var request in observers.Where(o => IsDetails(o.Request.Kind))
+                    .Select(o => o.Request).Distinct())
+                    await CollectDetailsAsync(request, stoppingToken).ConfigureAwait(false);
                 await _changed.WaitAsync(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
             }
         }
@@ -120,7 +141,8 @@ public sealed class InMemoryTorrentRuntimeStateSource(ITorrentRuntimeStatusProvi
         lock (_gate)
         {
             _latest = snapshot;
-            foreach (var observation in _observations) observation.Publish(Project(observation.Request, snapshot));
+            foreach (var observation in _observations.Where(o => !IsDetails(o.Request.Kind)))
+                observation.Publish(Project(observation.Request, snapshot));
         }
     }
     public override async Task StopAsync(CancellationToken ct)

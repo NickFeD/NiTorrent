@@ -1,0 +1,12 @@
+# Memory Bank scratch and runtime state: never reach git (REQ-007).
+/tmp/
+/.drive/
+/.work-state.json
+/.work-state/
+/.work-budget.json
+/.work-budget/
+/.locks/
+/.session-lock
+/.auto-lock
+/.session-spend.json
+/.*.md.bak.*

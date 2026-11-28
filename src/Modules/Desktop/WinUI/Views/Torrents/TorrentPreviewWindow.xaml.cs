@@ -2,7 +2,6 @@ using Microsoft.UI.Windowing;
 using NiTorrent.Domain.Torrents;
 using NiTorrent.Presentation.Abstractions;
 using NiTorrent.Presentation.Features.Torrents;
-using NiTorrent.Presentation.Features.Torrents.Tree;
 using WinUIEx;
 
 namespace NiTorrent.App.Views.Torrents;
@@ -26,20 +25,6 @@ public sealed partial class TorrentPreviewWindow : WindowEx
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         Closed += OnClosed;
     }
-    private async void FilesTreeView_Expanding(TreeView sender, TreeViewExpandingEventArgs args)
-    {
-        // В режиме ItemsSource TreeViewExpandingEventArgs.Item содержит data item.
-        if (args.Item is TorrentTreeItemViewModel node)
-            await node.EnsureChildrenLoadedAsync();
-    }
-
-
-    private void FileSelection_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is CheckBox { DataContext: TorrentTreeItemViewModel item } checkBox)
-            item.ToggleCommand.Execute(checkBox.IsChecked);
-    }
-
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
         if (!ViewModel.CanConfirm) return;

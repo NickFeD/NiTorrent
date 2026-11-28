@@ -8,13 +8,9 @@
       xmlns:views="using:NiTorrent.App.Views"
       dev:BreadcrumbNavigator.IsHeaderVisible="True"
       mc:Ignorable="d">
-    <ScrollView Margin="{ThemeResource ContentPageMargin}"
-                Padding="{ThemeResource ContentPagePadding}"
-                HorizontalAlignment="Stretch"
-                VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="10"
-                    dev:PanelAttach.ChildrenTransitions="Default"
-                    Spacing="5">
+    <ScrollView Style="{StaticResource SettingsScrollViewStyle}">
+        <StackPanel Style="{StaticResource SettingsPanelStyle}"
+                    dev:PanelAttach.ChildrenTransitions="Default">
             <dev:SettingsCard Description="Лимиты скорости, сеть, диск и папка загрузок."
                               Header="Torrent settings"
                               HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Backdrop.png}"
@@ -22,7 +18,7 @@
                               Command="{x:Bind NavService.NavigateToCommand}"
                               CommandParameter="{dev:NavigationParameter PageType=views:TorrentSettingPage, BreadCrumbHeader='Torrent settings'}" />
 
-            <dev:SettingsCard Description="Explore the different ways to customize the appearance and behavior of your app. You can change the material, theme, accent, and more options to suit your style and preference."
+            <dev:SettingsCard Description="Theme, background material, and accent color."
                               Header="Appearance &amp; behavior"
                               HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Theme.png}"
                               IsClickEnabled="True"

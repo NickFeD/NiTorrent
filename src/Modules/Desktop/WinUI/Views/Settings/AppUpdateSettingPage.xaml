@@ -9,12 +9,9 @@
       xmlns:views="using:NiTorrent.App.Views"
       dev:BreadcrumbNavigator.IsHeaderVisible="True"
       mc:Ignorable="d">
-    <ScrollView Margin="{ThemeResource ContentPageMargin}"
-                Padding="{ThemeResource ContentPagePadding}"
-                VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="10"
-                    dev:PanelAttach.ChildrenTransitions="Default"
-                    Spacing="5">
+    <ScrollView Style="{StaticResource SettingsScrollViewStyle}">
+        <StackPanel Style="{StaticResource SettingsPanelStyle}"
+                    dev:PanelAttach.ChildrenTransitions="Default">
             <dev:SettingsCard Header="{x:Bind ViewModel.CurrentVersion}"
                               HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Update.png}">
                 <dev:SettingsCard.Description>
@@ -29,8 +26,10 @@
                 </dev:SettingsCard.Description>
                 <StackPanel Orientation="Horizontal"
                             Spacing="10">
-                    <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
-                    <Button MinWidth="{StaticResource SettingActionControlMinWidth}"
+                    <ProgressRing Width="24"
+                                  Height="24"
+                                  IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
+                    <Button MinWidth="{StaticResource SettingsActionMinWidth}"
                             Command="{x:Bind ViewModel.CheckForUpdateCommand}"
                             Content="Check for New Version"
                             IsEnabled="{x:Bind ViewModel.IsCheckButtonEnabled, Mode=OneWay}"
@@ -49,7 +48,7 @@
                 <StackPanel VerticalAlignment="Center"
                             Orientation="Horizontal"
                             Spacing="10">
-                    <Button MinWidth="{StaticResource SettingActionControlMinWidth}"
+                    <Button MinWidth="{StaticResource SettingsActionMinWidth}"
                             Command="{x:Bind ViewModel.GoToUpdateCommand}"
                             Content="Download Update"
                             Visibility="{x:Bind ViewModel.IsUpdateAvailable, Mode=OneWay}" />
