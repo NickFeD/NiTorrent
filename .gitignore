@@ -340,6 +340,15 @@ ASALocalRun/
 
 # MSBuild Binary and Structured Log
 *.binlog
+installer-output/
+
+# Local project notes, tooling and design files
+.*/
+!/.github/
+/docs/
+/tools/
+/GLOSSARY.md
+/AGENTS.md
 
 # NVidia Nsight GPU debugger configuration file
 *.nvuser
