@@ -14,6 +14,8 @@ internal class EngineSettingsService : IEngineSettingsService
     private IAppStorageService _storage;
     private string? _cacheDir;
 
+    public EngineProfile ActiveProfile => EngineProfile.MonoTorrent;
+
     public EngineSettingsService(AppSettingsService settings, TorrentEngineCoordinator torrentEngineCoordinator, IAppStorageService appStorageService)
     {
         _settingsService = settings;
@@ -25,7 +27,7 @@ internal class EngineSettingsService : IEngineSettingsService
     {
         ct.ThrowIfCancellationRequested();
         var appSettings = _settingsService.Current;
-        EngineSettingsBuilder engineSettingsBuilder = MapToBuilder(appSettings.EngineSettings);
+        EngineSettingsBuilder engineSettingsBuilder = MapToBuilder(appSettings.MonoTorrent);
 
         await _torrentEngineCoordinator.InitializeAsync(engineSettingsBuilder.ToSettings(), ct);
     }
@@ -33,12 +35,14 @@ internal class EngineSettingsService : IEngineSettingsService
     public Task ApplySettingsAsync(TorrentEngineSettings settings, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var monoSettings = MapToBuilder(settings).ToSettings();
+        if (settings is not MonoTorrentSettings profile)
+            throw new ArgumentException("MonoTorrent requires its own settings profile.", nameof(settings));
+        var monoSettings = MapToBuilder(profile).ToSettings();
 
         return _torrentEngineCoordinator.ApplySettingsAsync(monoSettings, ct);
     }
 
-    private EngineSettingsBuilder MapToBuilder(TorrentEngineSettings source)
+    private EngineSettingsBuilder MapToBuilder(MonoTorrentSettings source)
     {
         if (_cacheDir is null)
         {

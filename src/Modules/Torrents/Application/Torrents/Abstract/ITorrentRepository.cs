@@ -14,5 +14,6 @@ public interface ITorrentRepository
     Task<TorrentDownload?> GetByIdAsync(Guid torrentId, CancellationToken ct);
     Task LoadingAsync(CancellationToken ct);
     Task UpdateAsync(TorrentDownload download, CancellationToken ct);
+    Task UpdateWorkspaceAsync(TorrentDownload download, CancellationToken ct) => UpdateAsync(download, ct);
     Task FlushAsync(CancellationToken ct);
 }

@@ -26,6 +26,8 @@ public interface ITorrentsModule
         IReadOnlyList<TorrentFileEntry> files, CancellationToken ct = default);
     Task StartAsync(Guid id, CancellationToken ct = default);
     Task PauseAsync(Guid id, CancellationToken ct = default);
+    /// <summary>Requests removal from the catalog while preserving downloaded files.</summary>
+    /// <exception cref="NotSupportedException"><paramref name="deleteFiles"/> is true.</exception>
     Task DeleteAsync(Guid id, bool deleteFiles, CancellationToken ct = default);
     Task<BulkTorrentOutcome> SetAllAsync(bool running, CancellationToken ct = default);
     void Retry(Guid id);

@@ -16,6 +16,7 @@ public static class DependencyInjection
         // Settings
         services.AddTransient<AboutUsSettingViewModel>();
         services.AddTransient<TorrentSettingsViewModel>();
+        services.AddTransient<AppBehaviorSettingsViewModel>();
         services.AddTransient<AppUpdateSettingViewModel>();
 
         // Torrents

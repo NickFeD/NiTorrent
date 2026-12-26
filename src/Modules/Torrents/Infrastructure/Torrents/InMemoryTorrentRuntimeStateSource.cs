@@ -8,8 +8,7 @@ using NiTorrent.Torrents.Contracts;
 namespace NiTorrent.Infrastructure.Torrents;
 
 /// <summary>One host-owned collector enabled by demand. The torrent session never depends on it.</summary>
-public sealed partial class InMemoryTorrentRuntimeStateSource(ITorrentRuntimeStatusProvider provider,
-    ILogger<InMemoryTorrentRuntimeStateSource> logger) : BackgroundService, ITorrentRuntimeStateSource, ITorrentObservations
+public sealed partial class InMemoryTorrentRuntimeStateSource : BackgroundService, ITorrentRuntimeStateSource, ITorrentObservations, IEngineFeatures
 {
     private readonly object _gate = new();
     private readonly SemaphoreSlim _changed = new(0, 1);
@@ -61,9 +60,11 @@ public sealed partial class InMemoryTorrentRuntimeStateSource(ITorrentRuntimeSta
     {
         lock (_gate)
         {
-            _observations.Remove(observation);
-            if (IsDetails(observation.Request.Kind) &&
-                !_observations.Any(o => o.Request == observation.Request))
+            // Releasing a shared lease does not change what the collector needs to read.
+            // Waking it here can race the last release and start an extra provider call.
+            if (!_observations.Remove(observation) || _observations.Any(o => o.Request == observation.Request))
+                return;
+            if (IsDetails(observation.Request.Kind))
                 _detailSnapshots.Remove(observation.Request);
         }
         Signal();
@@ -74,8 +75,8 @@ public sealed partial class InMemoryTorrentRuntimeStateSource(ITorrentRuntimeSta
     }
     private bool Supported(TorrentObservationKind kind) =>
         kind is TorrentObservationKind.Summary or TorrentObservationKind.Collection or TorrentObservationKind.Torrent
-        || kind == TorrentObservationKind.Peers && provider is ITorrentPeersProvider
-        || kind == TorrentObservationKind.Trackers && provider is ITorrentTrackersProvider;
+        || kind == TorrentObservationKind.Peers && Peers is not null
+        || kind == TorrentObservationKind.Trackers && Trackers is not null;
     private static bool IsDetails(TorrentObservationKind kind) =>
         kind is TorrentObservationKind.Peers or TorrentObservationKind.Trackers;
     private static TorrentObservationSnapshot Project(TorrentObservationRequest request, TorrentObservationSnapshot snapshot)

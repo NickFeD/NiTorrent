@@ -6,9 +6,10 @@ using NiTorrent.Torrents.Contracts;
 namespace NiTorrent.Presentation.Features.Torrents;
 
 /// <summary>Owns the selected torrent's peer lease only while its tab and desktop are visible.</summary>
-public partial class TorrentPeersViewModel(ITorrentObservations observations, IUiDispatcher ui,
+public partial class TorrentPeersViewModel(IEngineFeatures features, IUiDispatcher ui,
     DesktopObservationLifetime visibility) : ObservableObject
 {
+    public event Action? RowsUpdated;
     private IDisposable? _lease;
     private Guid? _torrentId;
     private bool _tabVisible;
@@ -48,6 +49,7 @@ public partial class TorrentPeersViewModel(ITorrentObservations observations, IU
         if (_torrentId != torrentId)
         {
             Peers.Clear();
+            RowsUpdated?.Invoke();
             SelectedPeer = null;
         }
         _torrentId = torrentId;
@@ -65,14 +67,20 @@ public partial class TorrentPeersViewModel(ITorrentObservations observations, IU
             return;
         }
         if (_lease is not null) return;
+        if (features.Peers is not { } feature)
+        {
+            IsBusy = false;
+            Message = "Эти данные пока не поддерживаются выбранным адаптером движка.";
+            return;
+        }
         IsBusy = true;
         Message = "Получаем сведения о пирах…";
         var generation = ++_generation;
-        _lease = observations.Observe(new(TorrentObservationKind.Peers, id), (snapshot, ct) =>
+        _lease = feature.Observe(id, (snapshot, ct) =>
             ui.EnqueueAsync(() =>
             {
                 if (generation != _generation || !_active || !_tabVisible || !visibility.IsVisible || _torrentId != id) return;
-                if (snapshot.Peers is { } peers && peers.TorrentId != id) return;
+                if (snapshot.TorrentId != id) return;
                 Apply(snapshot);
             }, ct));
     }
@@ -85,19 +93,19 @@ public partial class TorrentPeersViewModel(ITorrentObservations observations, IU
         IsBusy = false;
     }
 
-    private void Apply(TorrentObservationSnapshot snapshot)
+    private void Apply(TorrentPeersSnapshot snapshot)
     {
         IsBusy = snapshot.Connection == TorrentConnectionState.Waiting;
-        if (snapshot.Peers is { } peers && snapshot.Connection == TorrentConnectionState.Connected)
+        if (snapshot.Connection == TorrentConnectionState.Connected)
         {
-            var keys = peers.Items.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+            var keys = snapshot.Items.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
             foreach (var row in Peers.Where(p => !keys.Contains(p.Key)).ToArray())
             {
                 Peers.Remove(row);
                 if (ReferenceEquals(row, SelectedPeer)) SelectedPeer = null;
             }
             var existing = Peers.ToDictionary(p => p.Key, StringComparer.Ordinal);
-            foreach (var peer in peers.Items)
+            foreach (var peer in snapshot.Items)
             {
                 if (existing.TryGetValue(peer.Key, out var row)) row.Update(peer);
                 else
@@ -108,6 +116,7 @@ public partial class TorrentPeersViewModel(ITorrentObservations observations, IU
                 }
             }
         }
+        RowsUpdated?.Invoke();
         Message = snapshot.Connection switch
         {
             TorrentConnectionState.Waiting => snapshot.Message ?? "Получаем сведения о пирах…",

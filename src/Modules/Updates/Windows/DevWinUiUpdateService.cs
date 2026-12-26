@@ -5,37 +5,24 @@ namespace NiTorrent.Updates.Windows;
 
 public sealed class DevWinUiUpdateService : IUpdateService
 {
-    private const string Owner = "Ghost1372";
-    private const string Repo = "DevWinUI";
+    private const string Owner = "NickFeD";
+    private const string Repo = "NiTorrent";
 
-    public Uri GetDefaultReleasesUri()
-        => new($"https://github.com/{Owner}/{Repo}/releases");
+    public Uri GetDefaultReleasesUri() => new($"https://github.com/{Owner}/{Repo}/releases");
 
     public async Task<UpdateCheckResult> CheckAsync(Version currentVersion, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (!NetworkHelper.IsNetworkAvailable())
-            return new UpdateCheckResult(false, "Error Connection", null, null);
+            return new(false, "Нет подключения к сети.", null, null);
 
         var update = await UpdateHelper.CheckUpdateAsync(Owner, Repo, currentVersion);
+        ct.ThrowIfCancellationRequested();
+        var stable = update.StableRelease;
+        if (!stable.IsExistNewVersion)
+            return new(false, "Новая стабильная версия не найдена.", null, null);
 
-        if (update.StableRelease.IsExistNewVersion)
-        {
-            return new UpdateCheckResult(
-                true,
-                $"New version {update.StableRelease.TagName} (Created {update.StableRelease.CreatedAt}, Published {update.StableRelease.PublishedAt})",
-                update.StableRelease.Changelog,
-                GetDefaultReleasesUri());
-        }
-
-        if (update.PreRelease.IsExistNewVersion)
-        {
-            return new UpdateCheckResult(
-                true,
-                $"New pre-release {update.PreRelease.TagName} (Created {update.PreRelease.CreatedAt}, Published {update.PreRelease.PublishedAt})",
-                update.PreRelease.Changelog,
-                GetDefaultReleasesUri());
-        }
-
-        return new UpdateCheckResult(false, "You are using latest version", null, null);
+        return new(true, $"Доступна версия NiTorrent {stable.TagName}", stable.Changelog,
+            new Uri($"{GetDefaultReleasesUri()}/tag/{Uri.EscapeDataString(stable.TagName)}"));
     }
 }

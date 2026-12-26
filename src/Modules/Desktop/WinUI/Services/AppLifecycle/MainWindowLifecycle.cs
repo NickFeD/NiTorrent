@@ -21,6 +21,7 @@ public sealed partial class MainWindowLifecycle(IThemeService themeService, ITra
     private bool _subscribed;
     private bool _stopping;
     private bool _closePending;
+    private bool _exitPending;
     private bool _disposed;
     private int _activationVersion;
     public Window? CurrentWindow => _window;
@@ -82,19 +83,21 @@ public sealed partial class MainWindowLifecycle(IThemeService themeService, ITra
         }
     });
 
-    public Task OpenTorrentFileAsync(string filePath) => dispatcher.EnqueueAsync(() =>
+    public Task OpenTorrentFileAsync(string filePath, CancellationToken cancellationToken) => OnUiAsync(async () =>
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (_stopping) return;
         CreateAndInitialize();
         ShowWindow();
-        _window!.OpenTorrentFileFromActivation(filePath);
+        await _window!.OpenTorrentFileFromActivationAsync(filePath, cancellationToken);
     });
-    public Task OpenMagnetLinkAsync(string magnetLink) => dispatcher.EnqueueAsync(() =>
+    public Task OpenMagnetLinkAsync(string magnetLink, CancellationToken cancellationToken) => OnUiAsync(async () =>
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (_stopping) return;
         CreateAndInitialize();
         ShowWindow();
-        _window!.OpenMagnetLinkFromActivation(magnetLink);
+        await _window!.OpenMagnetLinkFromActivationAsync(magnetLink, cancellationToken);
     });
 
     // Subscribe at startup, but allocate/register a native icon only when entering the tray.
@@ -102,6 +105,7 @@ public sealed partial class MainWindowLifecycle(IThemeService themeService, ITra
     {
         if (_subscribed || _stopping) return;
         trayService.OpenRequested += OnTrayOpenRequested;
+        trayService.NavigationRequested += OnTrayNavigationRequested;
         trayService.ExitRequested += OnTrayExitRequested;
         trayService.RecoveryRequested += OnRecoveryRequested;
         trayService.BulkFailed += OnBulkFailed;
@@ -113,6 +117,7 @@ public sealed partial class MainWindowLifecycle(IThemeService themeService, ITra
         if (_subscribed)
         {
             trayService.OpenRequested -= OnTrayOpenRequested;
+            trayService.NavigationRequested -= OnTrayNavigationRequested;
             trayService.ExitRequested -= OnTrayExitRequested;
             trayService.RecoveryRequested -= OnRecoveryRequested;
             trayService.BulkFailed -= OnBulkFailed;
@@ -125,14 +130,14 @@ public sealed partial class MainWindowLifecycle(IThemeService themeService, ITra
     {
         if (_stopping) return;
         e.Cancel = true;
-        if (_closePending || _dialog is not null) return;
+        if (_closePending || _exitPending || _dialog is not null) return;
         _closePending = true;
         try
         {
             switch (settingsService.Current.CloseBehavior)
             {
                 case AppCloseBehavior.ExitApplication:
-                    shutdownService.RequestShutdown();
+                    await RequestWorkspaceExitAsync();
                     break;
                 case AppCloseBehavior.MinimizeToTray:
                     await EnterTrayAsync();
@@ -160,12 +165,15 @@ public sealed partial class MainWindowLifecycle(IThemeService themeService, ITra
             CloseButtonText = "Отмена", DefaultButton = ContentDialogButton.Close
         });
         if (_stopping || version != _activationVersion || result == ContentDialogResult.None) return;
-        var behavior = result == ContentDialogResult.Primary ? AppCloseBehavior.ExitApplication : AppCloseBehavior.MinimizeToTray;
+        if (result == ContentDialogResult.Primary)
+        {
+            await RequestWorkspaceExitAsync(remember.IsChecked == true);
+            return;
+        }
         if (remember.IsChecked == true)
-            await settingsService.SaveAsync(new AppSettings { EngineSettings = settingsService.Current.EngineSettings, CloseBehavior = behavior });
+            await settingsService.SaveCloseBehaviorAsync(AppCloseBehavior.MinimizeToTray);
         if (_stopping || version != _activationVersion) return;
-        if (behavior == AppCloseBehavior.ExitApplication) shutdownService.RequestShutdown();
-        else await EnterTrayAsync();
+        await EnterTrayAsync();
     }
 
     private async Task ShowTrayErrorAsync()
@@ -177,12 +185,12 @@ public sealed partial class MainWindowLifecycle(IThemeService themeService, ITra
             PrimaryButtonText = "Завершить приложение", CloseButtonText = "Оставить открытым",
             DefaultButton = ContentDialogButton.Close
         });
-        if (!_stopping && result == ContentDialogResult.Primary) shutdownService.RequestShutdown();
+        if (!_stopping && result == ContentDialogResult.Primary) await RequestWorkspaceExitAsync();
     }
 
     private async Task<ContentDialogResult> ShowDialogAsync(ContentDialog dialog)
     {
-        if (_stopping || _dialog is not null || _window?.Content?.XamlRoot is not { } root)
+        if (_stopping || _exitPending || _dialog is not null || _window?.Content?.XamlRoot is not { } root)
             return ContentDialogResult.None;
         _dialog = dialog;
         dialog.XamlRoot = root;
@@ -191,14 +199,40 @@ public sealed partial class MainWindowLifecycle(IThemeService themeService, ITra
     }
 
     private void OnTrayOpenRequested() => _ = ObserveAsync(ShowAsync());
-    private Task OnTrayExitRequested() { shutdownService.RequestShutdown(); return Task.CompletedTask; }
+    private void OnTrayNavigationRequested(TrayNavigationTarget target) => _ = ObserveAsync(dispatcher.EnqueueAsync(() =>
+    {
+        if (_stopping) return;
+        CreateAndInitialize();
+        ShowWindow();
+        if (target == TrayNavigationTarget.Add) _window?.OpenAddMenu();
+        else _window?.OpenSettings();
+    }));
+    private Task OnTrayExitRequested() => OnUiAsync(() => RequestWorkspaceExitAsync());
+
+    private async Task RequestWorkspaceExitAsync(bool remember = false)
+    {
+        if (_stopping || _exitPending || _dialog is not null) return;
+        _exitPending = true;
+        try
+        {
+            if (_window is { HasPendingWorkspaceEdits: true } window)
+            {
+                if (!window.AppWindow.IsVisible ||
+                    window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized }) ShowWindow();
+                if (!await window.CanExitWorkspaceAsync() || _stopping) return;
+            }
+            if (remember) await settingsService.SaveCloseBehaviorAsync(AppCloseBehavior.ExitApplication);
+            if (!_stopping) shutdownService.RequestShutdown();
+        }
+        finally { _exitPending = false; }
+    }
     private void OnRecoveryRequested()
     {
         if (_tray.IsInTray && !_stopping) _ = ObserveAsync(OnUiAsync(EnterTrayAsync));
     }
     private void OnBulkFailed(int failed) => _ = ObserveAsync(OnUiAsync(async () =>
     {
-        if (_stopping) return;
+        if (_stopping || _exitPending) return;
         ShowWindow();
         await ShowDialogAsync(new ContentDialog
         {

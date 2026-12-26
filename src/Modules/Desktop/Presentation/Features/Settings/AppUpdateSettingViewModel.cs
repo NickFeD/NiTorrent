@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NiTorrent.Application.Abstractions;
 using NiTorrent.Application.Common;
@@ -27,7 +27,7 @@ public partial class AppUpdateSettingViewModel : ObservableObject
     [ObservableProperty]
     private bool isCheckButtonEnabled = true;
     [ObservableProperty]
-    private string loadingStatus = "Status";
+    private string loadingStatus = "Проверка не выполнялась";
 
     public AppUpdateSettingViewModel(
         IAppInfo appInfo,
@@ -40,8 +40,8 @@ public partial class AppUpdateSettingViewModel : ObservableObject
         _launcher = launcher;
         _dialogs = dialogs;
 
-        CurrentVersion = $"Current Version {_appInfo.VersionWithPrefix}";
-        LastUpdateCheck = FormatLastCheck(DateTimeOffset.UtcNow/*_prefs.LastUpdateCheckUtc*/);
+        CurrentVersion = $"Текущая версия {_appInfo.VersionWithPrefix}";
+        LastUpdateCheck = "";
     }
 
     [RelayCommand]
@@ -50,15 +50,13 @@ public partial class AppUpdateSettingViewModel : ObservableObject
         IsLoading = true;
         IsUpdateAvailable = false;
         IsCheckButtonEnabled = false;
-        LoadingStatus = "Checking for new version";
+        LoadingStatus = "Проверяем стабильные версии NiTorrent…";
 
         try
         {
-            //_prefs.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
-            LastUpdateCheck = FormatLastCheck(DateTimeOffset.UtcNow/*_prefs.LastUpdateCheckUtc*/);
-
             var result = await _updates.CheckAsync(_appInfo.Version, ct);
 
+            LastUpdateCheck = $"Последняя проверка {DateTimeOffset.Now:dd.MM.yyyy HH:mm}";
             _changeLog = result.ChangeLog ?? string.Empty;
             _downloadUri = result.DownloadUri ?? _updates.GetDefaultReleasesUri();
 
@@ -86,10 +84,8 @@ public partial class AppUpdateSettingViewModel : ObservableObject
     [RelayCommand]
     private Task GetReleaseNotesAsync(CancellationToken ct)
     {
-        var text = string.IsNullOrWhiteSpace(_changeLog) ? "No release notes." : _changeLog;
-        return _dialogs.ShowTextAsync("Release Note", text, ct);
+        var text = string.IsNullOrWhiteSpace(_changeLog) ? "Описание релиза отсутствует." : _changeLog;
+        return _dialogs.ShowTextAsync("Что нового", text, ct);
     }
 
-    private static string FormatLastCheck(DateTimeOffset? utc)
-        => utc is null ? "Never" : utc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 }

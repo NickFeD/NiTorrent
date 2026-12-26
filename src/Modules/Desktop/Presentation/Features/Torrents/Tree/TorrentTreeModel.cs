@@ -1,10 +1,11 @@
-﻿using NiTorrent.Domain.Torrents;
+using NiTorrent.Domain.Torrents;
 
 namespace NiTorrent.Presentation.Features.Torrents.Tree;
 
 public class TorrentTreeModel
 {
     public FolderModel Root { get; }
+    internal IReadOnlyDictionary<string, long?>? FileProgress { get; set; }
     public event EventHandler? SelectionChanged;
 
     public TorrentTreeModel(IEnumerable<TorrentFileEntry> files)
@@ -40,16 +41,17 @@ public class TorrentTreeModel
     }
     public void SetFolderSelection(FolderModel folder, bool isSelected)
     {
-        folder.CheckState = isSelected;
+        SetFolderPriority(folder, isSelected ? TorrentFilePriority.Normal : TorrentFilePriority.DoNotDownload);
+    }
 
-        foreach (var f in folder.Files.Values)
-            f.IsSelected = isSelected;
-
-        foreach (var sub in folder.Folders.Values)
-            SetFolderSelection(sub, isSelected);
-
-        folder.SelectedSize = isSelected ? folder.TotalSize : 0;
-        folder.SelectedFileCount = isSelected ? folder.TotalFileCount : 0;
+    public void SetFolderPriority(FolderModel folder, TorrentFilePriority priority)
+    {
+        foreach (var file in folder.Files.Values)
+            file.Priority = priority;
+        foreach (var child in folder.Folders.Values)
+            SetFolderPriority(child, priority);
+        RecalculateTotals(folder);
+        folder.CheckState = ComputeFolderCheckState(folder);
     }
 
     /// <summary>
@@ -120,6 +122,10 @@ public class TorrentTreeModel
         folder.SelectedSize = selectedSize;
         folder.TotalFileCount = totalCount;
         folder.SelectedFileCount = selectedCount;
+        var priorities = folder.Files.Values.Select(file => (TorrentFilePriority?)file.Priority)
+            .Concat(folder.Folders.Values.Select(child => child.Priority))
+            .Distinct().Take(2).ToArray();
+        folder.Priority = priorities.Length == 1 ? priorities[0] : null;
     }
     public List<TorrentFileEntry> GetFiles()
     {
@@ -133,7 +139,7 @@ public class TorrentTreeModel
 
             foreach (var f in folder.Files.Values)
             {
-                result.Add(new TorrentFileEntry(f.FullPath, f.Size, f.IsSelected)); // размер не хранится в модели, нужно будет получать из торрента
+                result.Add(new TorrentFileEntry(f.FullPath, f.Size, f.IsSelected) { Priority = f.Priority });
             }
 
 
@@ -164,7 +170,8 @@ public class TorrentTreeModel
                     {
                         current.Files[name] = new FileNode(name, file.FullPath, file.SizeByte, file.IsSelected)
                         {
-                            Parent = current
+                            Parent = current,
+                            Priority = file.Priority
                         };
                     }
                 }

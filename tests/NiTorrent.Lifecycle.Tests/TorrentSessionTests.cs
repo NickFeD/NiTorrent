@@ -188,23 +188,72 @@ public sealed class TorrentSessionTests
     }
 
     [Fact]
-    public async Task PendingDeleteWithFilesSurvivesReloadAndNeverStartsTransmission()
+    public async Task DeleteWithFilesIsRejectedWithoutChangingCatalogOrRuntime()
     {
         await using var f = new SessionFixture();
         var item = await f.AddAsync();
-        await f.Session.DeleteAsync(item.Id, true, default);
+        await f.Host.StartAsync();
+        await SessionFixture.UntilAsync(() => f.Session.GetPreparations().TryGetValue(item.Id, out var p)
+            && p.State == TorrentPreparationState.Ready);
+        var catalog = f.Storage.GetLocalPath(@"Torrents\torrent_downloads.json");
+        var before = await File.ReadAllBytesAsync(catalog);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => f.Session.DeleteAsync(item.Id, true, default));
+
+        Assert.Equal(before, await File.ReadAllBytesAsync(catalog));
+        Assert.Equal(TorrentDownloadStatus.Running, (await f.Repository.GetByIdAsync(item.Id, default))!.Status);
+        Assert.Equal(TorrentPreparationState.Ready, f.Session.GetPreparations()[item.Id].State);
+        Assert.True(f.Runtime.Managers[item.Id]);
+        Assert.DoesNotContain(f.Runtime.Calls, c => c.Id == item.Id && c.Operation is "Remove" or "DeleteFiles");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyDeleteWithFilesStaysInCatalogAfterRestoreAndRetry(bool hasManager)
+    {
+        await using var f = new SessionFixture();
+        var item = await f.AddAsync();
+        item.MarkDeleted();
+        item.DeleteFiles = true;
+        await f.Repository.UpdateAsync(item, default);
+        var catalog = f.Storage.GetLocalPath(@"Torrents\torrent_downloads.json");
+        var legacyCatalog = await File.ReadAllBytesAsync(catalog);
+        var payload = Path.Combine(f.Storage.Root, "example.bin");
+        await File.WriteAllBytesAsync(payload, [42]);
+
         var disk = new NiTorrent.Infrastructure.Torrents.JsonTorrentRepository(f.Storage);
         var pending = await disk.GetByIdAsync(item.Id, default);
         Assert.Equal(TorrentDownloadStatus.Deleted, pending!.Status);
         Assert.True(pending.DeleteFiles);
+        if (hasManager) f.Runtime.Managers[item.Id] = true;
         using var session = new NiTorrent.Application.Torrents.TorrentSession(disk, f.Runtime, f.Engine,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<NiTorrent.Application.Torrents.TorrentSession>.Instance);
         var worker = session.RunAsync(default);
-        await SessionFixture.UntilAsync(() => f.Runtime.Calls.Contains(("DeleteFiles", item.Id)));
-        session.RequestStop();
-        await worker;
-        Assert.DoesNotContain(("Start", item.Id), f.Runtime.Calls);
-        Assert.Null(await disk.GetByIdAsync(item.Id, default));
+        bool LegacyIntentIsBlocked() => session.GetPreparations().TryGetValue(item.Id, out var p)
+            && p.State == TorrentPreparationState.Failed && !string.IsNullOrWhiteSpace(p.Error);
+        try
+        {
+            await SessionFixture.UntilAsync(LegacyIntentIsBlocked);
+            Assert.False(f.Runtime.Managers.ContainsKey(item.Id));
+            Assert.Equal(hasManager ? 1 : 0, f.Runtime.Calls.Count(c => c == ("Remove", item.Id)));
+            Assert.Equal(legacyCatalog, await File.ReadAllBytesAsync(catalog));
+
+            session.Retry(item.Id);
+            await SessionFixture.UntilAsync(LegacyIntentIsBlocked);
+            Assert.DoesNotContain(f.Runtime.Calls, c => c.Id == item.Id && c.Operation != "Remove");
+            Assert.Equal(legacyCatalog, await File.ReadAllBytesAsync(catalog));
+            Assert.NotNull(await disk.GetForRestoreAsync(item.Id, default));
+
+            await session.DeleteAsync(item.Id, false, default);
+            Assert.Null(await disk.GetByIdAsync(item.Id, default));
+            Assert.Equal(new byte[] { 42 }, await File.ReadAllBytesAsync(payload));
+        }
+        finally
+        {
+            session.RequestStop();
+            await worker;
+        }
     }
 
     [Theory]

@@ -20,6 +20,9 @@ public partial class TorrentItemViewModel : ObservableObject, IDisposable
     private TorrentListItem _item;
 
     public Guid Id => _item.Id;
+    public SpeedHistory History { get; } = new();
+    [ObservableProperty] public partial bool IsMarked { get; set; }
+    public long SizeBytes => _item.Size;
 
     public Task<IReadOnlyList<TorrentFileEntry>> GetSelectedFilesAsync(CancellationToken ct = default)
         => _torrentsModule is ITorrentFilesQuery query
@@ -171,13 +174,14 @@ public partial class TorrentItemViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(CanRemove))]
     private Task RemoveWithDataAsync()
-        => _removeAsync(this, true);
+        => _dialogs.ShowTextAsync("Удаление с диска", "Удаление файлов с диска пока недоступно.");
 
     [RelayCommand(CanExecute = nameof(CanRetry))]
     private void Retry() => _torrentsModule.Retry(Id);
 
     public void ApplyDownload(TorrentListItem item)
     {
+        if (_item == item) return;
         _item = item;
         RefreshIntentCommands();
     }
@@ -223,9 +227,9 @@ public partial class TorrentItemViewModel : ObservableObject, IDisposable
         if (Progress != status.Progress)
             Progress = status.Progress;
 
-        //var isCompleted = status.State == TorrentLifecycleState.Completed;
-        //if (IsCompleted != isCompleted)
-        //    IsCompleted = isCompleted;
+        IsCompleted = Progress >= 100;
+        EtaText = status.DownloadSpeed > 0 && RemainingBytes > 0
+            ? $"≈ {Math.Ceiling((double)RemainingBytes / status.DownloadSpeed / 60):N0} мин" : "—";
 
         var formattedDownloadSpeed = SizeFormatter.FormatSpeed(status.DownloadSpeed);
         if (!string.Equals(DownloadSpeed, formattedDownloadSpeed, StringComparison.Ordinal))

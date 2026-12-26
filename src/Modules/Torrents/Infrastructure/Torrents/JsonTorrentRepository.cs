@@ -6,6 +6,7 @@ using NiTorrent.Application.Torrents;
 using NiTorrent.Application.Torrents.Abstract;
 using NiTorrent.Application.Torrents.DTo;
 using NiTorrent.Domain.Torrents;
+using NiTorrent.Torrents.Contracts;
 
 namespace NiTorrent.Infrastructure.Torrents;
 
@@ -118,6 +119,29 @@ public sealed class JsonTorrentRepository : ITorrentRepository
         }
     }
 
+    public async Task UpdateWorkspaceAsync(TorrentDownload download, CancellationToken ct)
+    {
+        await EnsureLoadedAsync(ct);
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (!_itemsById.TryGetValue(download.Id, out var existing))
+                throw new InvalidOperationException($"Torrent with id '{download.Id}' was not found.");
+            var updated = ToRecord(download);
+            updated.Source = existing.Source;
+            var items = _itemsById.Values.Select(item => item.Id == updated.Id ? updated : item).ToList();
+            var wasDirty = _dirty;
+            try { await SaveUnsafeAsync(ct, throwOnError: true, items: items); }
+            catch
+            {
+                _dirty = wasDirty;
+                throw;
+            }
+            _itemsById[download.Id] = updated;
+        }
+        finally { _gate.Release(); }
+    }
+
     private async Task EnsureLoadedAsync(CancellationToken ct)
     {
         if (_loaded)
@@ -159,13 +183,13 @@ public sealed class JsonTorrentRepository : ITorrentRepository
             items.ToDictionary(x => x.Id));
     }
 
-    private async Task SaveUnsafeAsync(CancellationToken ct, bool throwOnError = false)
+    private async Task SaveUnsafeAsync(CancellationToken ct, bool throwOnError = false, List<TorrentDownloadRecord>? items = null)
     {
         _dirty = true;
 
         var document = new TorrentRepositoryDocument
         {
-            Items = _itemsById.Values.ToList()
+            Items = items ?? _itemsById.Values.ToList()
         };
 
         var temporary = _filePath + ".tmp";
@@ -280,8 +304,10 @@ public sealed class JsonTorrentRepository : ITorrentRepository
             Status = record.Status,
             Size = (record.FileEntries ?? []).Sum(x => x.SizeByte),
             DeleteFiles = record.DeleteFiles,
+            Limits = record.Limits,
             FileEntries = (record.FileEntries ?? [])
-                .Select(x => new TorrentFileEntry(x.FullPath, x.SizeByte, x.IsSelected))
+                .Select(x => new TorrentFileEntry(x.FullPath, x.SizeByte, x.IsSelected)
+                { Priority = x.Priority ?? (x.IsSelected ? TorrentFilePriority.Normal : TorrentFilePriority.DoNotDownload) })
                 .ToList()
         };
 
@@ -294,12 +320,14 @@ public sealed class JsonTorrentRepository : ITorrentRepository
             SavePath = download.SavePath,
             Status = download.Status,
             DeleteFiles = download.DeleteFiles,
+            Limits = download.Limits,
             FileEntries = download.FileEntries
                 .Select(x => new TorrentFileEntryRecord
                 {
                     FullPath = x.FullPath,
                     SizeByte = x.SizeByte,
-                    IsSelected = x.IsSelected
+                    IsSelected = x.IsSelected,
+                    Priority = x.Priority
                 })
                 .ToList()
         };
@@ -381,6 +409,7 @@ internal sealed class TorrentDownloadRecord
     public string SavePath { get; set; } = string.Empty;
     public TorrentDownloadStatus Status { get; set; }
     public bool DeleteFiles { get; set; }
+    public TorrentLimits Limits { get; set; }
     public List<TorrentFileEntryRecord> FileEntries { get; set; } = [];
     public TorrentSourceRecord? Source { get; set; }
 }
@@ -390,6 +419,7 @@ internal sealed class TorrentFileEntryRecord
     public string FullPath { get; set; } = string.Empty;
     public long SizeByte { get; set; }
     public bool IsSelected { get; set; }
+    public TorrentFilePriority? Priority { get; set; }
 }
 
 internal sealed class TorrentSourceRecord

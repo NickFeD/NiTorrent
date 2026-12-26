@@ -3,12 +3,13 @@ using NiTorrent.Application.Torrents;
 using MonoTorrent.Client;
 using NiTorrent.Application.Torrents.Abstract;
 using NiTorrent.Domain.Torrents;
+using NiTorrent.Torrents.Contracts;
 
 namespace NiTorrent.Infrastructure.Torrents;
 
-internal class TorrentRuntimeGateway(
+internal partial class TorrentRuntimeGateway(
     TorrentEngineCoordinator coordinator,
-    TorrentRuntimeWorkGate workGate) : ITorrentRuntimeGateway
+    TorrentRuntimeWorkGate workGate) : ITorrentRuntimeGateway, ITorrentWorkspaceRuntime, ITorrentPayloadRuntime
 {
     private static readonly TimeSpan TorrentStopTimeout = TimeSpan.FromSeconds(3);
     private readonly TorrentEngineCoordinator _coordinator = coordinator;
@@ -39,16 +40,23 @@ internal class TorrentRuntimeGateway(
         if (!manager.HasMetadata)
             throw new InvalidOperationException("Метаданные торрента недоступны: нельзя безопасно применить выбор файлов. Нужен сохранённый источник .torrent или метаданные в кэше.");
 
-        var selectedFiles = torrentFiles.ToDictionary(x => x.FullPath, x => x.IsSelected);
+        var selectedFiles = torrentFiles.ToDictionary(x => x.FullPath.Replace('\\', '/'), x => x.Priority);
 
         foreach (var managerFile in manager.Files)
         {
             ct.ThrowIfCancellationRequested();
 
-            if (!selectedFiles.TryGetValue(managerFile.Path, out var isSelected))
+            var path = managerFile.Path.Replace('\\', '/');
+            if (!selectedFiles.TryGetValue(path, out var priority))
                 continue;
 
-            var targetPriority = isSelected ? Priority.Normal : Priority.DoNotDownload;
+            var targetPriority = priority switch
+            {
+                TorrentFilePriority.High => Priority.High,
+                TorrentFilePriority.Low => Priority.Low,
+                TorrentFilePriority.DoNotDownload => Priority.DoNotDownload,
+                _ => Priority.Normal
+            };
 
             if (managerFile.Priority == targetPriority)
                 continue;
@@ -84,6 +92,18 @@ internal class TorrentRuntimeGateway(
             ? MonoTorrent.Client.RemoveMode.CacheDataAndDownloadedData
             : MonoTorrent.Client.RemoveMode.CacheDataOnly);
         _coordinator.RemoveTorrent(torrentId);
+    }
+
+    public Task DetachPayloadAsync(Guid id, CancellationToken ct) => RemoveAsync(id, false, ct);
+
+    public Task<IReadOnlyList<TorrentPayloadPath>> GetPayloadPathsAsync(Guid id, CancellationToken ct)
+    {
+        _workGate.ThrowIfNotAcceptingWork();
+        ct.ThrowIfCancellationRequested();
+        var manager = _coordinator.GetTorrent(id);
+        if (!manager.HasMetadata) throw new InvalidOperationException("Метаданные торрента недоступны.");
+        var paths = manager.Files.Select(file => new TorrentPayloadPath(file.Path, file.FullPath, file.Length)).ToArray();
+        return Task.FromResult<IReadOnlyList<TorrentPayloadPath>>(Array.AsReadOnly(paths));
     }
 
     public Task<bool> ExistsByIdAsync(Guid id)

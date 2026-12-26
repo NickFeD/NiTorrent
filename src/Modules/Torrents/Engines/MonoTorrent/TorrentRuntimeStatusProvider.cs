@@ -2,6 +2,7 @@
 using NiTorrent.Application.Torrents.DTo;
 using NiTorrent.Torrents.Contracts;
 using MonoTorrent.Client;
+using MonoTorrent;
 
 namespace NiTorrent.Infrastructure.Torrents;
 
@@ -36,7 +37,16 @@ internal partial class TorrentRuntimeStatusProvider(TorrentEngineCoordinator coo
         var client = peer.ClientApp.ToString();
         return new(uri.AbsoluteUri, $"{host}:{uri.Port}", string.IsNullOrWhiteSpace(client) ? null : client,
             peer.BitField?.PercentComplete, peer.Monitor.DownloadRate, peer.Monitor.UploadRate,
-            peer.IsSeeder, peer.IsInterested, peer.IsChoking);
+            peer.IsSeeder, peer.IsInterested, peer.IsChoking)
+        {
+            Protocol = uri.Scheme is "ipv4" or "ipv6" ? "TCP" : null,
+            IsIncoming = peer.ConnectionDirection switch
+            {
+                Direction.Incoming => true,
+                Direction.Outgoing => false,
+                _ => null
+            }
+        };
     }
 
     public Task<TorrentTransferSummary> GetSummaryAsync(CancellationToken ct)

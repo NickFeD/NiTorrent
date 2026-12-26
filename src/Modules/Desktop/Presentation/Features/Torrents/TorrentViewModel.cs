@@ -97,6 +97,10 @@ public partial class TorrentViewModel(
                 if (!_isStoreSubscribed || generation != _loadGeneration) return;
                 _snapshot = snapshot.Statuses;
                 SynchronizeCollection(collection);
+                if (snapshot.Connection == TorrentConnectionState.Connected)
+                    foreach (var (id, status) in snapshot.Statuses)
+                        if (_torrents.TryGetValue(id, out var live))
+                            live.History.Add(SpeedHistory.Now, status.DownloadSpeed, status.UploadSpeed);
                 UpdateTotalSpeeds();
                 NotifyTorrentSummaryChanged();
                 StatusText = (snapshot.Connection == TorrentConnectionState.Disconnected ? snapshot.Message : null)
@@ -239,6 +243,10 @@ public partial class TorrentViewModel(
         {
             await PreviewTorrent(new TorrentFile(path), ct);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return;
+        }
         catch (Exception ex)
         {
             StatusText = "Не удалось добавить торрент";
@@ -252,20 +260,26 @@ public partial class TorrentViewModel(
         {
             await PreviewTorrent(new Magnet(magnet), ct);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return;
+        }
         catch (Exception ex)
         {
             StatusText = "Не удалось добавить magnet-ссылку";
-            await _dialogs.ShowTextAsync("Ошибка добавления", UserErrorMapper.ToMessage(ex, "Не удалось добавить торрент."));
+            await _dialogs.ShowTextAsync("Ошибка добавления", UserErrorMapper.ToMessage(ex, "Не удалось добавить торрент."), ct);
         }
     }
 
     private async Task RemoveTorrentAsync(TorrentItemViewModel torrent, bool deleteData)
     {
+        // No destructive request is admitted until the file safety flow is approved.
+        if (deleteData || torrent.State.State == TorrentLifecycleState.Deleting) return;
         var toRemove = torrent;
 
         try
         {
-            await _torrentsModule.DeleteAsync(toRemove.Id, deleteData, CancellationToken.None);
+            await _torrentsModule.DeleteAsync(toRemove.Id, false, CancellationToken.None);
             var records = await _torrentsModule.GetAllAsync(CancellationToken.None);
             await _dispatcher.EnqueueAsync(() =>
             {

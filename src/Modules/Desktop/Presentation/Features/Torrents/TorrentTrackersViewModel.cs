@@ -6,9 +6,10 @@ using NiTorrent.Torrents.Contracts;
 namespace NiTorrent.Presentation.Features.Torrents;
 
 /// <summary>Owns tracker observation only while its selected torrent tab and desktop are visible.</summary>
-public partial class TorrentTrackersViewModel(ITorrentObservations observations, IUiDispatcher ui,
+public partial class TorrentTrackersViewModel(IEngineFeatures features, IUiDispatcher ui,
     DesktopObservationLifetime visibility) : ObservableObject
 {
+    public event Action? RowsUpdated;
     private IDisposable? _lease;
     private Guid? _torrentId;
     private bool _tabVisible;
@@ -44,6 +45,7 @@ public partial class TorrentTrackersViewModel(ITorrentObservations observations,
         if (_torrentId != torrentId)
         {
             Trackers.Clear();
+            RowsUpdated?.Invoke();
             SelectedTracker = null;
         }
         _torrentId = torrentId;
@@ -59,14 +61,20 @@ public partial class TorrentTrackersViewModel(ITorrentObservations observations,
             return;
         }
         if (_lease is not null) return;
+        if (features.Trackers is not { } feature)
+        {
+            IsBusy = false;
+            Message = "Эти данные пока не поддерживаются выбранным адаптером движка.";
+            return;
+        }
         IsBusy = true;
         Message = "Получаем сведения о трекерах…";
         var generation = ++_generation;
-        _lease = observations.Observe(new(TorrentObservationKind.Trackers, id), (snapshot, ct) =>
+        _lease = feature.Observe(id, (snapshot, ct) =>
             ui.EnqueueAsync(() =>
             {
                 if (generation != _generation || !_active || !_tabVisible || !visibility.IsVisible || _torrentId != id) return;
-                if (snapshot.Trackers is { } trackers && trackers.TorrentId != id) return;
+                if (snapshot.TorrentId != id) return;
                 Apply(snapshot);
             }, ct));
     }
@@ -77,19 +85,19 @@ public partial class TorrentTrackersViewModel(ITorrentObservations observations,
         _lease = null;
         IsBusy = false;
     }
-    private void Apply(TorrentObservationSnapshot snapshot)
+    private void Apply(TorrentTrackersSnapshot snapshot)
     {
         IsBusy = snapshot.Connection == TorrentConnectionState.Waiting;
-        if (snapshot.Trackers is { } trackers && snapshot.Connection == TorrentConnectionState.Connected)
+        if (snapshot.Connection == TorrentConnectionState.Connected)
         {
-            var keys = trackers.Items.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+            var keys = snapshot.Items.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
             foreach (var row in Trackers.Where(t => !keys.Contains(t.Key)).ToArray())
             {
                 Trackers.Remove(row);
                 if (ReferenceEquals(row, SelectedTracker)) SelectedTracker = null;
             }
             var existing = Trackers.ToDictionary(t => t.Key, StringComparer.Ordinal);
-            foreach (var tracker in trackers.Items)
+            foreach (var tracker in snapshot.Items)
             {
                 if (existing.TryGetValue(tracker.Key, out var row)) row.Update(tracker);
                 else
@@ -100,6 +108,7 @@ public partial class TorrentTrackersViewModel(ITorrentObservations observations,
                 }
             }
         }
+        RowsUpdated?.Invoke();
         Message = snapshot.Connection switch
         {
             TorrentConnectionState.Waiting => snapshot.Message ?? "Получаем сведения о трекерах…",

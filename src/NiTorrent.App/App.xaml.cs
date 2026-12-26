@@ -1,12 +1,13 @@
 using NiTorrent.Updates.Windows;
 using NiTorrent.Torrents.Engines.MonoTorrent;
+using NiTorrent.Torrents.Engines.Libtorrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Windows.AppLifecycle;
 using NiTorrent.App.Services;
 using NiTorrent.App.Services.AppLifecycle;
 using NiTorrent.Application;
 using NiTorrent.Application.Abstractions;
+using NiTorrent.Desktop.Contracts;
 
 
 
@@ -64,7 +65,17 @@ public partial class App : WinUIApplication
         var logsPath = storage.GetLocalPath(Path.Combine("Logs", $"app-{DateTime.Now:yyyyMMdd}.log"));
 
         services.AddNiTorrentInfrastructure();
-        services.AddMonoTorrentEngine();
+        services.AddTorrentPayloadMetadataReader();
+        var engineSelection = new TorrentEngineSelectionService(storage,
+            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64
+                && File.Exists(Path.Combine(AppContext.BaseDirectory, "nitorrent_libtorrent.dll")),
+            Environment.GetEnvironmentVariable("NITORRENT_ENGINE"));
+        services.AddSingleton<ITorrentEngineSelectionService>(engineSelection);
+        EarlyLifecycleLogger.Log($"Selected torrent engine: {engineSelection.ActiveEngine}");
+        if (engineSelection.ActiveEngine == TorrentEngineChoice.MonoTorrent)
+            services.AddMonoTorrentEngine();
+        else
+            services.AddLibtorrentEngine();
         services.AddNiTorrentDesktop();
         services.AddNiTorrentUpdates();
 
@@ -81,10 +92,5 @@ public partial class App : WinUIApplication
     }
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
-    {
-        var currentInstance = AppInstance.GetCurrent();
-        currentInstance.Activated += (_, e) => _ = _application.HandleActivationAsync(e, CancellationToken.None);
-
-        await _application.StartAsync(currentInstance.GetActivatedEventArgs(), CancellationToken.None);
-    }
+        => await _application.StartAsync(CancellationToken.None);
 }

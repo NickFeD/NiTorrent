@@ -8,8 +8,8 @@ public sealed partial class AppUpdateSettingPage : Page
 
     public AppUpdateSettingPage()
     {
-        this.InitializeComponent();
         ViewModel = DesktopServices.GetService<AppUpdateSettingViewModel>();
+        InitializeComponent();
         DataContext = ViewModel;
     }
 }

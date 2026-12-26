@@ -138,7 +138,8 @@ public sealed class StorageTests
         using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             await repository.SaveAsync(new AppSettings { CloseBehavior = AppCloseBehavior.MinimizeToTray,
-                EngineSettings = new() { MaximumDownloadRate = 1234 } }, default);
+                MonoTorrent = new() { MaximumDownloadRate = 1234 },
+                Libtorrent = new() { MaximumDownloadRate = 5678 } }, default);
             Assert.Equal(original, await File.ReadAllTextAsync(path));
             Assert.Equal(AppCloseBehavior.MinimizeToTray, (await repository.GetAsync(default)).CloseBehavior);
             var error = await Record.ExceptionAsync(() => repository.FlushAsync(default));
@@ -147,6 +148,7 @@ public sealed class StorageTests
         await repository.FlushAsync(default);
         var loaded = Nucs.JsonSettings.JsonSettings.Load<AppJsonSettings>(path);
         Assert.Equal(AppCloseBehavior.MinimizeToTray, loaded.CloseBehavior);
-        Assert.Equal(1234, loaded.EngineSettings.MaximumDownloadRate);
+        Assert.Equal(1234, loaded.MonoTorrent!.MaximumDownloadRate);
+        Assert.Equal(5678, loaded.Libtorrent!.MaximumDownloadRate);
     }
 }

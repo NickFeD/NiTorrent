@@ -20,7 +20,7 @@ public sealed class TorrentPageObservation(TorrentViewModel viewModel, DesktopOb
         _active = false;
         visibility.VisibilityChanged -= OnVisibilityChanged;
         CancelLoading();
-        viewModel.TorrentUnloaded();
+        viewModel.SuspendObservation();
     }
     private void CancelLoading()
     {

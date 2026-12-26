@@ -12,21 +12,36 @@ namespace NiTorrent.Lifecycle.Tests;
 public sealed class TrackerObservationTests
 {
     [Fact]
+    public void TypedTrackerObservationValidatesArgumentsBeforeReading()
+    {
+        var provider = new Provider();
+        using var source = Source(provider);
+        var feature = source.Trackers!;
+        Assert.Throws<ArgumentException>(() => feature.Observe(Guid.Empty, (_, _) => Task.CompletedTask));
+        Assert.Throws<ArgumentNullException>(() => feature.Observe(Guid.NewGuid(), null!));
+        Assert.Empty(provider.Calls);
+        Assert.Equal(0, provider.CollectionCalls);
+        Assert.Equal(0, provider.PeerCalls);
+    }
+
+    [Fact]
     public async Task SharedTrackerLeasesReadOnlyTheirTorrentAndStopAfterLastDisposal()
     {
         var provider = new Provider();
         using var source = Source(provider);
         var id = Guid.NewGuid();
         var first = new Inbox();
-        var second = new Inbox();
+        var second = new TypedInbox();
         var lease1 = source.Observe(new(TorrentObservationKind.Trackers, id), first.Receive);
-        var lease2 = source.Observe(new(TorrentObservationKind.Trackers, id), second.Receive);
+        var feature = Assert.IsAssignableFrom<ITorrentObservationFeature<TorrentTrackersSnapshot>>(source.Trackers);
+        var lease2 = feature.Observe(id, second.Receive);
         await source.StartAsync(default);
         try
         {
             var one = await first.Next(TorrentConnectionState.Connected);
             var two = await second.Next(TorrentConnectionState.Connected);
-            Assert.Same(one.Trackers, two.Trackers);
+            Assert.Same(one.Trackers!.Items, two.Items);
+            Assert.Equal(id, two.TorrentId);
             Assert.Equal(id, one.Trackers!.TorrentId);
             Assert.Equal(1, provider.Calls[id]);
             Assert.Equal(0, provider.CollectionCalls);
@@ -48,10 +63,11 @@ public sealed class TrackerObservationTests
         var provider = new Provider();
         using var source = Source(provider);
         var id = Guid.NewGuid();
-        var first = new Inbox();
+        var first = new TypedInbox();
         var peers = new Inbox();
         var collection = new Inbox();
-        using var lease = source.Observe(new(TorrentObservationKind.Trackers, id), first.Receive);
+        var feature = source.Trackers!;
+        using var lease = feature.Observe(id, first.Receive);
         using var peerLease = source.Observe(new(TorrentObservationKind.Peers, id), peers.Receive);
         using var listLease = source.Observe(new(TorrentObservationKind.Collection), collection.Receive);
         await source.StartAsync(default);
@@ -60,15 +76,17 @@ public sealed class TrackerObservationTests
             await first.Next(TorrentConnectionState.Connected);
             provider.Fail = true;
             var stale = await first.Next(TorrentConnectionState.Disconnected);
-            Assert.Equal("tracker", Assert.Single(stale.Trackers!.Items).Key);
-            Assert.Equal(TorrentConnectionState.Disconnected, stale.Trackers.Connection);
+            Assert.Equal("tracker", Assert.Single(stale.Items).Key);
+            Assert.Equal(id, stale.TorrentId);
+            Assert.Same(feature, source.Trackers);
             await SessionFixture.UntilAsync(() => provider.PeerCalls >= 2 && provider.CollectionCalls >= 2);
             Assert.Equal(id, (await peers.Next(TorrentConnectionState.Connected)).Peers!.TorrentId);
             await collection.Next(TorrentConnectionState.Connected);
             provider.Fail = false;
             var recovered = await first.Next(TorrentConnectionState.Connected);
             Assert.Null(recovered.Message);
-            Assert.Equal(id, recovered.Trackers!.TorrentId);
+            Assert.Equal(id, recovered.TorrentId);
+            Assert.Same(feature, source.Trackers);
         }
         finally { await source.StopAsync(default); }
     }
@@ -78,12 +96,20 @@ public sealed class TrackerObservationTests
     {
         var provider = new Provider { WrongId = true };
         using var source = Source(provider);
-        var inbox = new Inbox();
-        using var lease = source.Observe(new(TorrentObservationKind.Trackers, Guid.NewGuid()), inbox.Receive);
+        var inbox = new TypedInbox();
+        var id = Guid.NewGuid();
+        using var lease = source.Trackers!.Observe(id, inbox.Receive);
+        var waiting = await inbox.Next(TorrentConnectionState.Waiting);
+        Assert.Equal(id, waiting.TorrentId);
+        Assert.Empty(waiting.Items);
+        Assert.NotNull(waiting.Message);
         await source.StartAsync(default);
         try
         {
-            Assert.Null((await inbox.Next(TorrentConnectionState.Disconnected)).Trackers);
+            var failed = await inbox.Next(TorrentConnectionState.Disconnected);
+            Assert.Empty(failed.Items);
+            Assert.Equal(id, failed.TorrentId);
+            Assert.NotNull(failed.Message);
             provider.Block = true;
             await provider.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await source.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
@@ -157,6 +183,24 @@ public sealed class TrackerObservationTests
             return Task.CompletedTask;
         }
         public async Task<TorrentObservationSnapshot> Next(TorrentConnectionState state)
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (true)
+            {
+                var value = await _updates.Reader.ReadAsync(deadline.Token);
+                if (value.Connection == state) return value;
+            }
+        }
+    }
+    private sealed class TypedInbox
+    {
+        private readonly Channel<TorrentTrackersSnapshot> _updates = Channel.CreateUnbounded<TorrentTrackersSnapshot>();
+        public Task Receive(TorrentTrackersSnapshot snapshot, CancellationToken ct)
+        {
+            _updates.Writer.TryWrite(snapshot);
+            return Task.CompletedTask;
+        }
+        public async Task<TorrentTrackersSnapshot> Next(TorrentConnectionState state)
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             while (true)

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Application/NiTorrent.Application.csproj" />
+    <InternalsVisibleTo Include="NiTorrent.Lifecycle.Tests" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('../../../../../artifacts/native/win-x64/nitorrent_libtorrent.dll')">
+    <None Include="../../../../../artifacts/native/win-x64/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../../../../artifacts/native/win-x64/licenses/*.txt" Link="NativeLicenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

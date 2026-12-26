@@ -79,6 +79,59 @@ public sealed class PresentationTests
         await ui.EnqueueAsync(vm.TorrentUnloaded);
     }
 
+    [Fact]
+    public async Task DetailsRejectInvalidLimitsAndKeepCommittedLimitsAfterAnOlderRead()
+    {
+        await using var fixture = new SessionFixture();
+        var torrent = await fixture.AddAsync();
+        await fixture.Host.StartAsync();
+        var torrents = fixture.Host.Services.GetRequiredService<ITorrentsModule>();
+        var interactions = new UnusedInteractions();
+        using var item = new ItemFactory(interactions, torrents).Create(
+            Assert.Single(await torrents.GetAllAsync()), (_, _) => throw new InvalidOperationException());
+        var workspace = new DelayedWorkspace(torrent.Id);
+        var editor = new TorrentDetailsViewModel(workspace, fixture.Observations, new SerialDispatcher()) { Item = item };
+        await editor.RefreshAsync(default);
+        editor.Dirty = true;
+        await Assert.ThrowsAsync<ArgumentException>(() => editor.SaveAsync(new TorrentLimits(0, 0, 1), default));
+        Assert.True(editor.Dirty);
+        Assert.Null(workspace.Saved);
+        var late = editor.RefreshAsync(default);
+        var limits = new TorrentLimits(256 * 1024, 0, 12);
+        await editor.SaveAsync(limits, default);
+        workspace.CompleteRead();
+        await late;
+        Assert.False(editor.Dirty);
+        Assert.Equal(limits, workspace.Saved);
+        Assert.Equal(limits, editor.Snapshot!.Limits);
+    }
+
+    private sealed class DelayedWorkspace(Guid id) : ITorrentWorkspace
+    {
+        private readonly TaskCompletionSource<TorrentWorkspaceSnapshot> _pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TorrentWorkspaceSnapshot _original = new(id, [], true, default, null, new()) { CanEditLimits = true };
+        private bool _initialized;
+        public TorrentLimits? Saved { get; private set; }
+
+        public Task<TorrentWorkspaceSnapshot> GetAsync(Guid torrentId, CancellationToken ct = default)
+        {
+            if (_initialized) return _pending.Task;
+            _initialized = true;
+            return Task.FromResult(_original);
+        }
+
+        public void CompleteRead() => _pending.SetResult(_original);
+
+        public Task SetLimitsAsync(Guid torrentId, TorrentLimits limits, CancellationToken ct = default)
+        {
+            Saved = limits;
+            return Task.CompletedTask;
+        }
+
+        public Task SetFilePrioritiesAsync(Guid torrentId, IReadOnlyDictionary<string, TorrentFilePriority> priorities,
+            CancellationToken ct = default) => throw new InvalidOperationException();
+    }
+
     private sealed class SerialDispatcher : IUiDispatcher
     {
         private readonly object _gate = new();

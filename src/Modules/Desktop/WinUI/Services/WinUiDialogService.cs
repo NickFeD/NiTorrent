@@ -50,7 +50,15 @@ public sealed class WinUiDialogService(
                         XamlRoot = xamlRoot
                     };
 
-                    await dialog.ShowAsync();
+                    ct.ThrowIfCancellationRequested();
+                    var showing = dialog.ShowAsync();
+                    using var registration = ct.Register(() => _uiDispatcher.TryEnqueue(() =>
+                    {
+                        if (showing.Status == Windows.Foundation.AsyncStatus.Started)
+                            dialog.Hide();
+                    }));
+                    await showing;
+                    ct.ThrowIfCancellationRequested();
                     tcs.TrySetResult(null);
                 }
                 catch (OperationCanceledException)

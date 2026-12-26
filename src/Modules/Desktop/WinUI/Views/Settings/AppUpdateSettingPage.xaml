@@ -1,60 +1,36 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
 <Page x:Class="NiTorrent.App.Views.AppUpdateSettingPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-      xmlns:dev="using:DevWinUI"
-      xmlns:local="using:NiTorrent.App"
-      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-      xmlns:views="using:NiTorrent.App.Views"
-      dev:BreadcrumbNavigator.IsHeaderVisible="True"
-      mc:Ignorable="d">
-    <ScrollView Style="{StaticResource SettingsScrollViewStyle}">
-        <StackPanel Style="{StaticResource SettingsPanelStyle}"
-                    dev:PanelAttach.ChildrenTransitions="Default">
-            <dev:SettingsCard Header="{x:Bind ViewModel.CurrentVersion}"
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Update.png}">
-                <dev:SettingsCard.Description>
-                    <StackPanel Orientation="Horizontal"
-                                Spacing="5">
-                        <TextBlock Style="{StaticResource SecondaryTextStyle}"
-                                   Text="Last Update Check" />
-                        <TextBlock FlowDirection="LeftToRight"
-                                   Style="{StaticResource SecondaryTextStyle}"
-                                   Text="{x:Bind ViewModel.LastUpdateCheck}" />
+      xmlns:dev="using:DevWinUI" Background="{ThemeResource WorkspaceBody}">
+    <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid Padding="24,20,24,24">
+            <StackPanel MaxWidth="992" Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="22" MinHeight="36" Margin="0,0,0,26">
+                    <FontIcon Glyph="&#xE895;" FontSize="28" Foreground="{ThemeResource TransferDown}"/>
+                    <TextBlock Text="Версия и проверка обновлений" FontSize="17" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="Канал обновлений" Description="{x:Bind ViewModel.CurrentVersion}">
+                    <Border Style="{StaticResource WorkspaceSettingValue}">
+                        <TextBlock Text="Стабильный" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </dev:SettingsCard>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="Состояние" Description="{x:Bind ViewModel.LastUpdateCheck, Mode=OneWay}">
+                    <Border Style="{StaticResource WorkspaceSettingValue}">
+                        <TextBlock Text="{x:Bind ViewModel.LoadingStatus, Mode=OneWay}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </dev:SettingsCard>
+                <Grid ColumnDefinitions="*,Auto" Margin="0,28,0,0">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind ViewModel.IsUpdateAvailable, Mode=OneWay}">
+                        <Button Content="Открыть релиз" Command="{x:Bind ViewModel.GoToUpdateCommand}"/>
+                        <HyperlinkButton Content="Что нового" Command="{x:Bind ViewModel.GetReleaseNotesCommand}"/>
                     </StackPanel>
-                </dev:SettingsCard.Description>
-                <StackPanel Orientation="Horizontal"
-                            Spacing="10">
-                    <ProgressRing Width="24"
-                                  Height="24"
-                                  IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
-                    <Button MinWidth="{StaticResource SettingsActionMinWidth}"
-                            Command="{x:Bind ViewModel.CheckForUpdateCommand}"
-                            Content="Check for New Version"
-                            IsEnabled="{x:Bind ViewModel.IsCheckButtonEnabled, Mode=OneWay}"
-                            Style="{ThemeResource AccentButtonStyle}" />
-                </StackPanel>
-            </dev:SettingsCard>
-
-            <dev:SettingsCard Header="{x:Bind ViewModel.LoadingStatus, Mode=OneWay}"
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Info.png}">
-                <dev:SettingsCard.Description>
-                    <HyperlinkButton Padding="5,0"
-                                     Command="{x:Bind ViewModel.GetReleaseNotesCommand}"
-                                     Content="Release Note"
-                                     Visibility="{x:Bind ViewModel.IsUpdateAvailable, Mode=OneWay}" />
-                </dev:SettingsCard.Description>
-                <StackPanel VerticalAlignment="Center"
-                            Orientation="Horizontal"
-                            Spacing="10">
-                    <Button MinWidth="{StaticResource SettingsActionMinWidth}"
-                            Command="{x:Bind ViewModel.GoToUpdateCommand}"
-                            Content="Download Update"
-                            Visibility="{x:Bind ViewModel.IsUpdateAvailable, Mode=OneWay}" />
-                </StackPanel>
-            </dev:SettingsCard>
-        </StackPanel>
-    </ScrollView>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                        <ProgressRing Width="22" Height="22" IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}"/>
+                        <Button Content="Проверить обновления" MinWidth="230" Style="{StaticResource WorkspaceSettingSave}"
+                                IsEnabled="{x:Bind ViewModel.IsCheckButtonEnabled, Mode=OneWay}" Command="{x:Bind ViewModel.CheckForUpdateCommand}"/>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
 </Page>
-

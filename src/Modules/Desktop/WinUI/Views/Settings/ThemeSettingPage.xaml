@@ -1,59 +1,43 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
 <Page x:Class="NiTorrent.App.Views.ThemeSettingPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-      xmlns:dev="using:DevWinUI"
-      xmlns:local="using:NiTorrent.App"
-      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-      xmlns:views="using:NiTorrent.App.Views"
-      dev:BreadcrumbNavigator.IsHeaderVisible="True"
-      mc:Ignorable="d">
-    <ScrollView Style="{StaticResource SettingsScrollViewStyle}">
-        <StackPanel Style="{StaticResource SettingsPanelStyle}"
-                    dev:PanelAttach.ChildrenTransitions="Default">
-            <InfoBar IsOpen="{x:Bind ViewModel.HasUnsavedChanges, Mode=OneWay}"
-                     IsClosable="False"
-                     Severity="Informational"
-                     Message="Есть несохранённые изменения. Нажмите «Применить», чтобы сохранить и применить настройки внешнего вида." />
-
-            <dev:SettingsCard Description="Выберите тему приложения."
-                              Header="App theme"
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Theme.png}">
-                <ComboBox ItemsSource="{x:Bind ViewModel.ThemeOptions}"
-                          SelectedItem="{x:Bind ViewModel.SelectedTheme, Mode=TwoWay}" />
-            </dev:SettingsCard>
-
-            <dev:SettingsCard Description="Выберите материал фона приложения."
-                              Header="Material"
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Backdrop.png}">
-                <ComboBox ItemsSource="{x:Bind ViewModel.BackdropOptions}"
-                          SelectedItem="{x:Bind ViewModel.SelectedBackdrop, Mode=TwoWay}" />
-            </dev:SettingsCard>
-
-            <dev:SettingsCard ActionIcon="{dev:BitmapIcon Source=Assets/Fluent/External.png}"
-                              Description="Открыть системные настройки акцентного цвета Windows."
-                              Header="Accent color"
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Color.png}"
-                              IsClickEnabled="True"
-                              LaunchUri="ms-settings:colors" />
-
-            <dev:SettingsCard Header="Действия"
-                              Description="Изменения применяются после сохранения."
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Update.png}">
-                <StackPanel Orientation="Horizontal"
-                            HorizontalAlignment="Right"
-                            Spacing="10">
-                    <Button MinWidth="{StaticResource SettingsActionMinWidth}"
-                            Content="Перезагрузить"
-                            Command="{x:Bind ViewModel.ReloadCommand}" />
-                    <Button MinWidth="{StaticResource SettingsActionMinWidth}"
-                            Content="Применить"
-                            Style="{ThemeResource AccentButtonStyle}"
-                            Command="{x:Bind ViewModel.SaveCommand}"
-                            IsEnabled="{x:Bind ViewModel.HasUnsavedChanges, Mode=OneWay}" />
+      xmlns:dev="using:DevWinUI" Background="{ThemeResource WorkspaceBody}">
+    <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid Padding="24,20,24,24">
+            <StackPanel MaxWidth="992" Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="22" MinHeight="36" Margin="0,0,0,26">
+                    <FontIcon Glyph="&#xE790;" FontSize="28" Foreground="{ThemeResource TransferDown}"/>
+                    <TextBlock Text="Тема, материал и цвет акцента" FontSize="17" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
-            </dev:SettingsCard>
-        </StackPanel>
-    </ScrollView>
+                <StackPanel Spacing="4">
+                    <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="Тема приложения">
+                        <ComboBox IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" Width="290" HorizontalContentAlignment="Center" AutomationProperties.Name="Тема приложения"
+                                  SelectedIndex="{x:Bind ViewModel.ThemeIndex, Mode=TwoWay}">
+                            <ComboBoxItem Content="Светлая"/>
+                            <ComboBoxItem Content="Тёмная"/>
+                            <ComboBoxItem Content="Как в Windows"/>
+                        </ComboBox>
+                    </dev:SettingsCard>
+                    <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="Материал окна">
+                        <ComboBox IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" Width="290" HorizontalContentAlignment="Center" AutomationProperties.Name="Материал окна"
+                                  SelectedIndex="{x:Bind ViewModel.BackdropIndex, Mode=TwoWay}">
+                            <ComboBoxItem Content="Mica"/>
+                            <ComboBoxItem Content="Mica Alt"/>
+                            <ComboBoxItem Content="Acrylic"/>
+                            <ComboBoxItem Content="Acrylic Thin"/>
+                        </ComboBox>
+                    </dev:SettingsCard>
+                    <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="Цвет акцента">
+                        <HyperlinkButton Width="290" HorizontalContentAlignment="Center" Content="Системный" NavigateUri="ms-settings:colors"
+                                         ToolTipService.ToolTip="Открыть настройки цвета Windows"/>
+                    </dev:SettingsCard>
+                </StackPanel>
+                <InfoBar Severity="Error" IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}" IsClosable="False"/>
+                <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" Margin="0,24,0,0">
+                    <Button IsEnabled="{x:Bind ViewModel.CanApply, Mode=OneWay}" Content="Отмена" Style="{StaticResource WorkspaceSettingCancel}" Command="{x:Bind ViewModel.ReloadCommand}"/>
+                    <Button IsEnabled="{x:Bind ViewModel.CanApply, Mode=OneWay}" Content="Сохранить" Style="{StaticResource WorkspaceSettingSave}" Command="{x:Bind ViewModel.SaveCommand}"/>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
 </Page>

@@ -12,7 +12,7 @@ public interface IAppShellLifecycle
 
     Task CloseAsync();
 
-    Task OpenTorrentFileAsync(string filePath);
+    Task OpenTorrentFileAsync(string filePath, CancellationToken cancellationToken);
 
-    Task OpenMagnetLinkAsync(string magnetLink);
+    Task OpenMagnetLinkAsync(string magnetLink, CancellationToken cancellationToken);
 }

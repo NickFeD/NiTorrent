@@ -1,44 +1,38 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
 <Page x:Class="NiTorrent.App.Views.Settings.SettingsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-      xmlns:dev="using:DevWinUI"
-      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-      xmlns:views="using:NiTorrent.App.Views"
-      dev:BreadcrumbNavigator.IsHeaderVisible="True"
-      mc:Ignorable="d">
-    <ScrollView Style="{StaticResource SettingsScrollViewStyle}">
-        <StackPanel Style="{StaticResource SettingsPanelStyle}"
-                    dev:PanelAttach.ChildrenTransitions="Default">
-            <dev:SettingsCard Description="Лимиты скорости, сеть, диск и папка загрузок."
-                              Header="Torrent settings"
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Backdrop.png}"
-                              IsClickEnabled="True"
-                              Command="{x:Bind NavService.NavigateToCommand}"
-                              CommandParameter="{dev:NavigationParameter PageType=views:TorrentSettingPage, BreadCrumbHeader='Torrent settings'}" />
-
-            <dev:SettingsCard Description="Theme, background material, and accent color."
-                              Header="Appearance &amp; behavior"
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Theme.png}"
-                              IsClickEnabled="True"
-                              Command="{x:Bind NavService.NavigateToCommand}"
-                              CommandParameter="{dev:NavigationParameter PageType=views:ThemeSettingPage, BreadCrumbHeader='Appearance &amp; behavior'}" />
-
-            <dev:SettingsCard Description="Check for Updates"
-                              Header="Update App"
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Update.png}"
-                              IsClickEnabled="True"
-                              Command="{x:Bind NavService.NavigateToCommand}"
-                              CommandParameter="{dev:NavigationParameter PageType=views:AppUpdateSettingPage, BreadCrumbHeader='Update App'}" />
-
-            <dev:SettingsCard Description="About NiTorrent.App and Developer"
-                              Header="About us"
-                              HeaderIcon="{dev:BitmapIcon Source=Assets/Fluent/Info.png}"
-                              IsClickEnabled="True"
-                              Command="{x:Bind NavService.NavigateToCommand}"
-                              CommandParameter="{dev:NavigationParameter PageType=views:AboutUsSettingPage, BreadCrumbHeader='About us'}" />
-
-        </StackPanel>
-    </ScrollView>
+      xmlns:dev="using:DevWinUI" Background="{ThemeResource WorkspaceBody}">
+    <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid Padding="24,0,24,24">
+            <StackPanel MaxWidth="960" Spacing="10">
+                <TextBlock Margin="0,4,0,0" Text="Приложение и параметры торрентов" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <TextBlock Text="Торренты" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,6"/>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingLink}" Header="Профили движков" Description="Лимиты, соединения и сеть"
+                                  Click="TorrentSettingPage_Click" AutomationProperties.Name="Профили движков">
+                    <dev:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9D9;" Foreground="{ThemeResource TransferDown}"/></dev:SettingsCard.HeaderIcon>
+                </dev:SettingsCard>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingLink}" Header="Торрент-движок" Description="Выбор движка при следующем запуске"
+                                  Click="EngineSettingPage_Click" AutomationProperties.Name="Торрент-движок">
+                    <dev:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE950;" Foreground="{ThemeResource TransferDown}"/></dev:SettingsCard.HeaderIcon>
+                </dev:SettingsCard>
+                <TextBlock Text="Приложение" FontSize="20" FontWeight="SemiBold" Margin="0,14,0,6"/>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingLink}" Header="Поведение приложения" Description="Закрытие окна и работа в трее"
+                                  Click="AppBehaviorSettingPage_Click" AutomationProperties.Name="Поведение приложения">
+                    <dev:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8A7;" Foreground="{ThemeResource TransferDown}"/></dev:SettingsCard.HeaderIcon>
+                </dev:SettingsCard>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingLink}" Header="Внешний вид" Description="Тема, материал и цвет акцента"
+                                  Click="ThemeSettingPage_Click" AutomationProperties.Name="Внешний вид">
+                    <dev:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE790;" Foreground="{ThemeResource TransferDown}"/></dev:SettingsCard.HeaderIcon>
+                </dev:SettingsCard>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingLink}" Header="Обновления" Description="Версия и проверка обновлений"
+                                  Click="AppUpdateSettingPage_Click" AutomationProperties.Name="Обновления">
+                    <dev:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE895;" Foreground="{ThemeResource TransferDown}"/></dev:SettingsCard.HeaderIcon>
+                </dev:SettingsCard>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingLink}" Header="О приложении" Description="NiTorrent и используемые компоненты"
+                                  Click="AboutUsSettingPage_Click" AutomationProperties.Name="О приложении">
+                    <dev:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE946;" Foreground="{ThemeResource TransferDown}"/></dev:SettingsCard.HeaderIcon>
+                </dev:SettingsCard>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
 </Page>

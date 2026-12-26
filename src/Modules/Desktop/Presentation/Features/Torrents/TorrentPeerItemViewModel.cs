@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 using NiTorrent.Torrents.Contracts;
 
@@ -15,8 +15,14 @@ public sealed class TorrentPeerItemViewModel : ObservableObject
         Update(snapshot);
     }
 
+    public TorrentPeerSnapshot? Data { get; private set; }
+
     public void Update(TorrentPeerSnapshot snapshot)
     {
+        Data = snapshot;
+        Protocol = snapshot.Protocol ?? "—";
+        Direction = snapshot.IsIncoming switch { true => "Входящее", false => "Исходящее", _ => "—" };
+        PeerType = snapshot.IsSeeder switch { true => "Сид", false => "Личер", _ => "—" };
         Endpoint = snapshot.Endpoint;
         Client = string.IsNullOrWhiteSpace(snapshot.Client) ? "—" : snapshot.Client;
         Progress = snapshot.ProgressPercent is { } progress ? $"{progress:F1}%" : "—";
@@ -29,6 +35,10 @@ public sealed class TorrentPeerItemViewModel : ObservableObject
         Flags = flags.Count == 0 ? "—" : string.Join(", ", flags);
     }
 
+    private string _protocol = "—", _direction = "—", _peerType = "—";
+    public string Protocol { get => _protocol; private set => SetProperty(ref _protocol, value); }
+    public string Direction { get => _direction; private set => SetProperty(ref _direction, value); }
+    public string PeerType { get => _peerType; private set => SetProperty(ref _peerType, value); }
     private string _endpoint = string.Empty;
     private string _client = "Unknown";
     private string _progress = "—";

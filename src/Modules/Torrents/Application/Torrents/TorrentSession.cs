@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using NiTorrent.Application.Torrents.Abstract;
 using NiTorrent.Domain.Torrents;
+using NiTorrent.Torrents.Contracts;
 
 namespace NiTorrent.Application.Torrents;
 
@@ -18,11 +19,13 @@ public sealed class TorrentSession(
     private readonly Dictionary<Guid, TorrentPreparation> _preparations = new();
     private readonly SemaphoreSlim _signal = new(0);
     private readonly SemaphoreSlim _commands = new(1, 1);
+    private readonly SemaphoreSlim _reconciliation = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
     private readonly TaskCompletionSource _engineReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _accepting = true;
     private int _priorityCount;
     private Guid? _inFlight;
+    private Guid? _payloadOperation;
     private string? _engineError;
     private int _disposed;
     private int _operationCount;
@@ -117,8 +120,42 @@ public sealed class TorrentSession(
         finally { _commands.Release(); }
     }
 
+    public bool CanEditWorkspace(Guid id) => runtime is ITorrentWorkspaceRuntime && IsEngineReady &&
+        GetPreparation(id)?.State == TorrentPreparationState.Ready;
+
+    internal TorrentPreparation? GetPreparation(Guid id)
+    {
+        lock (_gate) return _preparations.GetValueOrDefault(id);
+    }
+
+    internal Task<TorrentWorkspaceSnapshot?> ReadWorkspaceAsync(Guid id, CancellationToken ct) =>
+        CanEditWorkspace(id) && runtime is ITorrentWorkspaceRuntime workspace
+            ? UseEngineAsync(token => workspace.ReadWorkspaceAsync(id, token), ct)
+            : Task.FromResult<TorrentWorkspaceSnapshot?>(null);
+
+    internal async Task UpdateWorkspaceAsync(Guid id, Action<TorrentDownload> update, CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token);
+        await _commands.WaitAsync(linked.Token).ConfigureAwait(false);
+        try
+        {
+            ThrowIfStopping();
+            var item = await repository.GetByIdAsync(id, linked.Token).ConfigureAwait(false);
+            if (item is null || item.Status == TorrentDownloadStatus.Deleted)
+                throw new InvalidOperationException("Torrent not found.");
+            if (!CanEditWorkspace(id))
+                throw new NotSupportedException("Torrent settings cannot be changed while the engine is unavailable.");
+            update(item);
+            await repository.UpdateWorkspaceAsync(item, linked.Token).ConfigureAwait(false);
+            Schedule(id);
+        }
+        finally { _commands.Release(); }
+    }
+
     public async Task DeleteAsync(Guid id, bool deleteFiles, CancellationToken ct)
     {
+        if (deleteFiles) throw new NotSupportedException("Удаление скачанных файлов пока недоступно.");
+
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token);
         await _commands.WaitAsync(linked.Token).ConfigureAwait(false);
         try
@@ -127,13 +164,13 @@ public sealed class TorrentSession(
             var item = await repository.GetByIdAsync(id, linked.Token).ConfigureAwait(false);
             if (item is null) return;
             item.MarkDeleted();
-            item.DeleteFiles = deleteFiles;
+            item.DeleteFiles = false;
             await repository.UpdateAsync(item, linked.Token).ConfigureAwait(false);
             // Even an in-flight Add must subsequently observe this tombstone.
             SetPreparation(id, new(TorrentPreparationState.Deleting));
             bool inFlight;
             lock (_gate) inFlight = _inFlight == id;
-            if (!deleteFiles && !inFlight && !await runtime.ExistsByIdAsync(id).ConfigureAwait(false))
+            if (!inFlight && !await runtime.ExistsByIdAsync(id).ConfigureAwait(false))
             {
                 await repository.DeleteAsync(id, linked.Token).ConfigureAwait(false);
                 lock (_gate) _preparations.Remove(id);
@@ -147,10 +184,47 @@ public sealed class TorrentSession(
     {
         lock (_gate)
         {
-            if (!_accepting) return;
+            if (!_accepting || _payloadOperation == id) return;
             _preparations[id] = new(TorrentPreparationState.Failed);
         }
         Schedule(id);
+    }
+
+    internal Task<T> UsePayloadAsync<T>(Guid id, Func<ITorrentPayloadRuntime, CancellationToken, Task<T>> operation,
+        CancellationToken ct)
+    {
+        if (runtime is not ITorrentPayloadRuntime payload)
+            throw new NotSupportedException("Движок не предоставляет безопасное удаление файлов.");
+
+        return UseEngineAsync(async token =>
+        {
+            await _commands.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                await _reconciliation.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    ThrowIfStopping();
+                    lock (_gate) _payloadOperation = id;
+                    return await operation(payload, token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    lock (_gate) _payloadOperation = null;
+                    _reconciliation.Release();
+                }
+            }
+            finally { _commands.Release(); }
+        }, ct);
+    }
+
+    internal void SetPayloadDeletionState(Guid id, TorrentPreparation? state)
+    {
+        lock (_gate)
+        {
+            if (state is null) _preparations.Remove(id);
+            else _preparations[id] = state;
+        }
     }
 
     public void Schedule(Guid id, bool priority = true)
@@ -199,20 +273,25 @@ public sealed class TorrentSession(
             while (true)
             {
                 await _signal.WaitAsync(token).ConfigureAwait(false);
-                Guid id;
-                lock (_gate)
+                await _reconciliation.WaitAsync(token).ConfigureAwait(false);
+                try
                 {
-                    if (!TryTake(out id)) continue;
-                    _inFlight = id;
+                    Guid id;
+                    lock (_gate)
+                    {
+                        if (!TryTake(out id)) continue;
+                        _inFlight = id;
+                    }
+                    try { await ReconcileAsync(id, token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (Exception ex)
+                    {
+                        logger.LogError(ex, "Torrent preparation failed for {TorrentId}", id);
+                        SetPreparation(id, new(TorrentPreparationState.Failed, ex.Message));
+                    }
+                    finally { lock (_gate) _inFlight = null; }
                 }
-                try { await ReconcileAsync(id, token).ConfigureAwait(false); }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Torrent preparation failed for {TorrentId}", id);
-                    SetPreparation(id, new(TorrentPreparationState.Failed, ex.Message));
-                }
-                finally { lock (_gate) _inFlight = null; }
+                finally { _reconciliation.Release(); }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -255,21 +334,23 @@ public sealed class TorrentSession(
         }
         bool failed;
         lock (_gate) failed = _preparations.TryGetValue(id, out var previous) && previous.State == TorrentPreparationState.Failed;
-        if (failed && exists)
+        if (failed && exists && item.Status != TorrentDownloadStatus.Deleted)
         {
             await runtime.RemoveAsync(id, false, ct).ConfigureAwait(false);
             exists = false;
         }
-        SetPreparation(id, new(item.Status == TorrentDownloadStatus.Deleted
-            ? TorrentPreparationState.Deleting : TorrentPreparationState.Preparing));
         try
         {
-            if (!exists && (item.Status != TorrentDownloadStatus.Deleted || item.DeleteFiles))
+            if (item.Status != TorrentDownloadStatus.Deleted)
             {
-                var stored = await repository.GetForRestoreAsync(id, ct).ConfigureAwait(false)
-                    ?? throw new InvalidOperationException("Torrent source not found.");
-                ct.ThrowIfCancellationRequested();
-                await runtime.AddAsync(id, stored.TorrentSource, item.SavePath, ct).ConfigureAwait(false);
+                SetPreparation(id, new(TorrentPreparationState.Preparing));
+                if (!exists)
+                {
+                    var stored = await repository.GetForRestoreAsync(id, ct).ConfigureAwait(false)
+                        ?? throw new InvalidOperationException("Torrent source not found.");
+                    ct.ThrowIfCancellationRequested();
+                    await runtime.AddAsync(id, stored.TorrentSource, item.SavePath, ct).ConfigureAwait(false);
+                }
             }
             // Re-read after Add: commands accepted while metadata was loading take precedence.
             item = await repository.GetByIdAsync(id, ct).ConfigureAwait(false);
@@ -277,14 +358,24 @@ public sealed class TorrentSession(
             ct.ThrowIfCancellationRequested();
             if (item.Status == TorrentDownloadStatus.Deleted)
             {
+                if (!item.DeleteFiles) SetPreparation(id, new(TorrentPreparationState.Deleting));
                 if (await runtime.ExistsByIdAsync(id).ConfigureAwait(false))
-                    await runtime.RemoveAsync(id, item.DeleteFiles, ct).ConfigureAwait(false);
+                    await runtime.RemoveAsync(id, false, ct).ConfigureAwait(false);
+                if (item.DeleteFiles)
+                {
+                    // Preserve the legacy intent for an explicit decision without resuming it.
+                    SetPreparation(id, new(TorrentPreparationState.Failed,
+                        "Удаление файлов прервано или заблокировано. Запись можно убрать из списка, сохранив файлы."));
+                    return;
+                }
                 await repository.DeleteAsync(id, ct).ConfigureAwait(false);
                 lock (_gate) _preparations.Remove(id);
                 logger.LogInformation("[Lifecycle] Torrent {TorrentId} removed in {ElapsedMs} ms", id, elapsed.ElapsedMilliseconds);
                 return;
             }
             await runtime.UpdateFileSelectionAsync(id, item.FileEntries, ct).ConfigureAwait(false);
+            if (runtime is ITorrentWorkspaceRuntime workspace)
+                await workspace.ApplyLimitsAsync(id, item.Limits, ct).ConfigureAwait(false);
             item = await repository.GetByIdAsync(id, ct).ConfigureAwait(false);
             if (item is null) return;
             if (item.Status == TorrentDownloadStatus.Running)
@@ -337,5 +428,6 @@ public sealed class TorrentSession(
         _stopping.Dispose();
         _signal.Dispose();
         _commands.Dispose();
+        _reconciliation.Dispose();
     }
 }

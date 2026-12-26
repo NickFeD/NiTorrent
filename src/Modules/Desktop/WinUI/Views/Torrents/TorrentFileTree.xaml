@@ -5,8 +5,9 @@
              x:Name="Control">
     <Border CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <TreeView ItemsSource="{x:Bind ItemsSource, Mode=OneWay}"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollMode="Disabled"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                       Expanding="OnExpanding" CanDragItems="False" CanReorderItems="False"
                       AllowDrop="False" SelectionMode="None" AutomationProperties.Name="Файлы и папки торрента">
                 <TreeView.ItemTemplate>
@@ -14,21 +15,34 @@
                         <TreeViewItem ItemsSource="{x:Bind Children}" IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
                                       HorizontalContentAlignment="Stretch">
                             <TreeViewItem.Content>
-                                <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
-                                    <CheckBox Loaded="OnFileSelectionLoaded" IsThreeState="True" MinWidth="2" IsEnabled="{x:Bind CanToggle}"
-                                              IsChecked="{x:Bind IsChecked, Mode=OneWay}" Click="OnFileSelectionClick" />
-                                    <Image Grid.Column="1" Width="24" Height="24">
-                                        <Image.Source><SvgImageSource UriSource="{x:Bind IconUri}" /></Image.Source>
-                                    </Image>
-                                    <TextBlock Grid.Column="2" Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="3" Text="{x:Bind SizeText, Mode=OneWay}" VerticalAlignment="Center" Margin="8,0"
+                                <Grid ColumnDefinitions="*,104,Auto" ColumnSpacing="8" Padding="0,2" Loaded="OnRowLoaded">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                        <Image Width="20" Height="20">
+                                            <Image.Source><SvgImageSource UriSource="{x:Bind IconUri}" /></Image.Source>
+                                        </Image>
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   ToolTipService.ToolTip="{x:Bind Name}" />
+                                    </Grid>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind SizeText, Mode=OneWay}" VerticalAlignment="Center" TextAlignment="Right"
+                                               TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind SizeText, Mode=OneWay}"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <ComboBox Grid.Column="2" Width="140" Loaded="OnPriorityEditorLoaded" HorizontalAlignment="Stretch"
+                                              IsEnabled="{x:Bind CanToggle}" PlaceholderText="Разные"
+                                              SelectedIndex="{x:Bind PriorityIndex, Mode=TwoWay}"
+                                              AutomationProperties.Name="{x:Bind Name}"
+                                              AutomationProperties.HelpText="Приоритет загрузки. Для папки применяется ко всем вложенным файлам.">
+                                        <ComboBoxItem Content="Высокий" />
+                                        <ComboBoxItem Content="Обычный" />
+                                        <ComboBoxItem Content="Низкий" />
+                                        <ComboBoxItem Content="Не скачивать" />
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="2" Width="88" Loaded="OnPriorityDisplayLoaded" Text="{x:Bind PriorityText, Mode=OneWay}"
+                                               VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </Grid>
                             </TreeViewItem.Content>
                         </TreeViewItem>
                     </DataTemplate>
                 </TreeView.ItemTemplate>
             </TreeView>
-        </ScrollViewer>
     </Border>
 </UserControl>

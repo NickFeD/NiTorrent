@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Windows.AppLifecycle;
@@ -7,15 +7,13 @@ namespace NiTorrent.App.Services.AppLifecycle;
 
 public sealed class ActivationQueue(
     IServiceProvider services,
-    ILogger<ActivationQueue> logger) : IActivationQueue
+    ILogger<ActivationQueue> logger) : IActivationQueue, IDisposable
 {
-    private readonly IServiceProvider _services = services;
-    private readonly ILogger<ActivationQueue> _logger = logger;
     private readonly Queue<AppActivationArguments> _pending = new();
-    private readonly HashSet<AppActivationArguments> _queued = new(ReferenceComparer.Instance);
-    private readonly HashSet<AppActivationArguments> _processed = new(ReferenceComparer.Instance);
-    private readonly SemaphoreSlim _drainGate = new(1, 1);
+    private readonly HashSet<AppActivationArguments> _accepted = new(ReferenceComparer.Instance);
+    private readonly CancellationTokenSource _stop = new();
     private readonly object _gate = new();
+    private Task? _worker;
     private bool _ready;
     private bool _accepting = true;
 
@@ -23,112 +21,96 @@ public sealed class ActivationQueue(
     {
         ArgumentNullException.ThrowIfNull(activationArgs);
 
-        var shouldDrain = false;
-
         lock (_gate)
         {
             if (!_accepting)
             {
-                _logger.LogWarning("Ignoring activation event because shutdown is in progress");
+                logger.LogWarning("Ignoring activation event because shutdown is in progress");
                 return;
             }
 
-            if (_queued.Contains(activationArgs) || _processed.Contains(activationArgs))
+            if (!_accepted.Add(activationArgs))
             {
-                _logger.LogDebug("Ignoring duplicate activation event");
+                logger.LogDebug("Ignoring duplicate activation event");
                 return;
             }
 
             _pending.Enqueue(activationArgs);
-            _queued.Add(activationArgs);
-            shouldDrain = _ready;
+            logger.LogInformation("[Lifecycle] Activation queued: {ActivationKind}", ActivationLogFormatter.Describe(activationArgs));
+            StartWorkerIfNeeded();
         }
-
-        _logger.LogInformation("[Lifecycle] Activation queued: {ActivationKind}", ActivationLogFormatter.Describe(activationArgs));
-
-        if (shouldDrain)
-            _ = DrainSafelyAsync();
     }
 
-    public void StopAccepting()
-    {
-        lock (_gate)
-        {
-            _accepting = false;
-        }
-
-        _logger.LogInformation("[Lifecycle] Activation queue stopped accepting events");
-    }
-
-    public async Task DrainAsync(CancellationToken cancellationToken)
+    public void StartProcessing()
     {
         lock (_gate)
         {
             _ready = true;
+            StartWorkerIfNeeded();
+        }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        Task? worker;
+        lock (_gate)
+        {
+            _accepting = false;
+            _pending.Clear();
+            _accepted.Clear();
+            worker = _worker;
         }
 
-        await _drainGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        _stop.Cancel();
+        logger.LogInformation("[Lifecycle] Activation queue stopped accepting events");
+        if (worker is not null)
+            await worker.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private void StartWorkerIfNeeded()
+    {
+        if (_ready && _accepting && _pending.Count > 0 && _worker is null)
+            _worker = Task.Run(ProcessPendingAsync);
+    }
+
+    private async Task ProcessPendingAsync()
+    {
+        var cancellationToken = _stop.Token;
+        while (true)
         {
-            while (true)
+            AppActivationArguments activationArgs;
+            lock (_gate)
+            {
+                if (!_accepting || !_pending.TryDequeue(out var pending))
+                {
+                    _worker = null;
+                    return;
+                }
+
+                activationArgs = pending;
+            }
+
+            try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
-                AppActivationArguments activationArgs;
-
-                lock (_gate)
-                {
-                    if (_pending.Count == 0)
-                        return;
-
-                    activationArgs = _pending.Dequeue();
-                    _queued.Remove(activationArgs);
-
-                    if (_processed.Contains(activationArgs))
-                        continue;
-
-                    _processed.Add(activationArgs);
-                }
-
-                try
-                {
-                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                    _logger.LogInformation("[Lifecycle] Activation processing started: {ActivationKind}", ActivationLogFormatter.Describe(activationArgs));
-                    var activationService = _services.GetRequiredService<IAppActivationService>();
-                    await activationService.HandleAsync(activationArgs).ConfigureAwait(false);
-                    elapsed.Stop();
-                    _logger.LogInformation(
-                        "[Lifecycle] Activation processed in {ElapsedMs} ms: {ActivationKind}",
-                        elapsed.ElapsedMilliseconds,
-                        ActivationLogFormatter.Describe(activationArgs));
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "[Lifecycle] Activation processing failed: {ActivationKind}", ActivationLogFormatter.Describe(activationArgs));
-                }
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                logger.LogInformation("[Lifecycle] Activation processing started: {ActivationKind}", ActivationLogFormatter.Describe(activationArgs));
+                var activationService = services.GetRequiredService<IAppActivationService>();
+                await activationService.HandleAsync(activationArgs, cancellationToken).ConfigureAwait(false);
+                logger.LogInformation(
+                    "[Lifecycle] Activation processed in {ElapsedMs} ms: {ActivationKind}",
+                    elapsed.ElapsedMilliseconds,
+                    ActivationLogFormatter.Describe(activationArgs));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "[Lifecycle] Activation processing failed: {ActivationKind}", ActivationLogFormatter.Describe(activationArgs));
             }
         }
-        finally
-        {
-            _drainGate.Release();
-        }
     }
 
-    private async Task DrainSafelyAsync()
-    {
-        try
-        {
-            await DrainAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Activation queue drain failed");
-        }
-    }
+    public void Dispose() => _stop.Dispose();
 
     private sealed class ReferenceComparer : IEqualityComparer<AppActivationArguments>
     {

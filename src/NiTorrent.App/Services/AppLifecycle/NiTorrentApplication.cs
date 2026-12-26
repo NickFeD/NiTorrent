@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
-using Microsoft.Windows.AppLifecycle;
 using NiTorrent.Application;
 using NiTorrent.Torrents.Contracts;
 using NiTorrent.Presentation.Abstractions;
@@ -19,9 +18,8 @@ public sealed class NiTorrentApplication(IHost host, IServiceProvider services, 
     private T Get<T>() where T : class => services.GetService<T>()
         ?? throw new InvalidOperationException($"Missing service: {typeof(T)}");
 
-    public Task StartAsync(AppActivationArguments args, CancellationToken ct)
+    public Task StartAsync(CancellationToken ct)
     {
-        Get<IActivationQueue>().Enqueue(args);
         lock (_gate)
         {
             if (Volatile.Read(ref _shutdownStarted) != 0) return Task.CompletedTask;
@@ -46,7 +44,7 @@ public sealed class NiTorrentApplication(IHost host, IServiceProvider services, 
             await Get<IAppShellLifecycle>().StartAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             await Get<MainWindowLifecycle>().StartTrayAsync(token).ConfigureAwait(false);
-            await Get<IActivationQueue>().DrainAsync(token).ConfigureAwait(false);
+            Get<IActivationQueue>().StartProcessing();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -58,35 +56,25 @@ public sealed class NiTorrentApplication(IHost host, IServiceProvider services, 
         }
     }
 
-    public async Task HandleActivationAsync(AppActivationArguments args, CancellationToken ct)
-    {
-        if (Volatile.Read(ref _shutdownStarted) != 0) return;
-        var queue = Get<IActivationQueue>();
-        queue.Enqueue(args);
-        Task? startup;
-        lock (_gate) startup = _startupTask;
-        if (startup is not null) await startup.ConfigureAwait(false);
-        if (Volatile.Read(ref _shutdownStarted) == 0) await queue.DrainAsync(ct).ConfigureAwait(false);
-    }
-
     public async Task ShutdownAsync(AppShutdownReason reason, CancellationToken ct)
     {
         if (Interlocked.Exchange(ref _shutdownStarted, 1) != 0) return;
         var logger = Get<ILogger<NiTorrentApplication>>();
         var dispatcher = Get<IUiDispatcher>();
         var clock = Stopwatch.StartNew();
-        Get<IActivationQueue>().StopAccepting();
-        Get<ITorrentsLifetime>().RequestStop();
-        _startup.Cancel();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         var stopped = false;
         try
         {
+            var activationStopped = Get<IActivationQueue>().StopAsync(deadline.Token);
+            Get<ITorrentsLifetime>().RequestStop();
+            _startup.Cancel();
             // Only wait for the cancelled host/window startup, never for collection restoration.
             Task? startup;
             lock (_gate) startup = _startupTask;
             if (startup is not null) await startup.WaitAsync(deadline.Token).ConfigureAwait(false);
+            await activationStopped.ConfigureAwait(false);
             await Get<IAppShellLifecycle>().CloseAsync().WaitAsync(deadline.Token).ConfigureAwait(false);
             await Get<IStartupErrorPresenter>().CloseAsync(deadline.Token).ConfigureAwait(false);
             await host.StopAsync(deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false);

@@ -1,5 +1,8 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Windows.AppLifecycle;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using NiTorrent.Application.Common;
 using NiTorrent.Presentation.Abstractions;
 using Windows.ApplicationModel.Activation;
@@ -7,7 +10,7 @@ using Windows.Storage;
 
 namespace NiTorrent.App.Services.AppLifecycle;
 
-public sealed class AppActivationService : IAppActivationService
+public sealed partial class AppActivationService : IAppActivationService
 {
     private readonly IDialogService _dialogService;
     private readonly ILogger<AppActivationService> _logger;
@@ -23,11 +26,15 @@ public sealed class AppActivationService : IAppActivationService
         _shellLifecycle = shellLifecycle;
     }
 
-    public async Task HandleAsync(AppActivationArguments args)
+    public async Task HandleAsync(AppActivationArguments args, CancellationToken cancellationToken)
     {
         try
         {
-            await HandleCoreAsync(args).ConfigureAwait(false);
+            await HandleCoreAsync(args, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -35,7 +42,8 @@ public sealed class AppActivationService : IAppActivationService
 
             try
             {
-                await _dialogService.ShowTextAsync("Не удалось открыть торрент-файл", UserErrorMapper.ToMessage(ex, "Не удалось открыть торрент-файл.")).ConfigureAwait(false);
+                await _dialogService.ShowTextAsync("Не удалось открыть торрент-файл",
+                    UserErrorMapper.ToMessage(ex, "Не удалось открыть торрент-файл."), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception dialogEx)
             {
@@ -44,9 +52,10 @@ public sealed class AppActivationService : IAppActivationService
         }
     }
 
-    private async Task HandleCoreAsync(AppActivationArguments args)
+    private async Task HandleCoreAsync(AppActivationArguments args, CancellationToken cancellationToken)
     {
-        var activationItems = await ExtractActivationItemsAsync(args);
+        cancellationToken.ThrowIfCancellationRequested();
+        var activationItems = ExtractActivationItems(args);
 
         await _shellLifecycle.ShowAsync().ConfigureAwait(false);
 
@@ -55,26 +64,26 @@ public sealed class AppActivationService : IAppActivationService
 
         foreach (var item in activationItems)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (item.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
             {
-                // TODO: здесь вызвать use case добавления magnet-ссылки
-                await _shellLifecycle.OpenMagnetLinkAsync(item).ConfigureAwait(false);
+                await _shellLifecycle.OpenMagnetLinkAsync(item, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
             if (Path.GetExtension(item).Equals(".torrent", StringComparison.OrdinalIgnoreCase))
             {
-                await _shellLifecycle.OpenTorrentFileAsync(item).ConfigureAwait(false);
+                await _shellLifecycle.OpenTorrentFileAsync(item, cancellationToken).ConfigureAwait(false);
             }
         }
     }
 
-    private static async Task<List<string>> ExtractActivationItemsAsync(AppActivationArguments args)
+    private static List<string> ExtractActivationItems(AppActivationArguments args)
     {
         var result = new List<string>();
 
         if (args.Kind == ExtendedActivationKind.File &&
-            args.Data is FileActivatedEventArgs fileArgs)
+            args.Data is IFileActivatedEventArgs fileArgs)
         {
             foreach (var item in fileArgs.Files)
             {
@@ -88,16 +97,44 @@ public sealed class AppActivationService : IAppActivationService
             return result;
         }
 
-        // Для Inno/unpackaged-сценария:
-        // Windows запускает приложение как NiTorrent.App.exe "%1".
-        foreach (var arg in Environment.GetCommandLineArgs().Skip(1))
+        if (args.Kind != ExtendedActivationKind.Launch ||
+            args.Data is not ILaunchActivatedEventArgs launchArgs ||
+            string.IsNullOrWhiteSpace(launchArgs.Arguments))
         {
-            if (IsTorrentActivationArgument(arg))
-                result.Add(arg);
+            return result;
+        }
+
+        // The Windows App SDK Launch payload contains the full command line, including the executable.
+        // The packaged Windows Launch payload has arguments only. Provide argv[0] in that case.
+        var commandLine = RuntimeHelper.IsPackaged() ? $"app {launchArgs.Arguments}" : launchArgs.Arguments;
+        var argv = CommandLineToArgvW(commandLine, out var argc);
+        if (argv == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+
+        try
+        {
+            for (var i = 1; i < argc; i++)
+            {
+                var value = Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, i * IntPtr.Size));
+                if (value is not null && IsTorrentActivationArgument(value))
+                    result.Add(value);
+            }
+        }
+        finally
+        {
+            LocalFree(argv);
         }
 
         return result;
     }
+
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvStdcall)])]
+    private static partial IntPtr CommandLineToArgvW(string commandLine, out int argc);
+
+    [LibraryImport("kernel32.dll")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvStdcall)])]
+    private static partial IntPtr LocalFree(IntPtr memory);
 
     private static bool IsTorrentActivationArgument(string value)
     {

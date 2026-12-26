@@ -20,8 +20,8 @@ public sealed class ThemeSettingsService(IThemeService themeService) : IThemeSet
     {
         ct.ThrowIfCancellationRequested();
 
-        await _themeService.SetElementThemeAsync(Enum.Parse<ElementTheme>(settings.ElementTheme, true)).ConfigureAwait(false);
-        await _themeService.SetBackdropTypeAsync(Enum.Parse<BackdropType>(settings.BackdropType, true)).ConfigureAwait(false);
+        await _themeService.SetElementThemeAsync(Enum.Parse<ElementTheme>(settings.ElementTheme, true));
+        await _themeService.SetBackdropTypeAsync(Enum.Parse<BackdropType>(settings.BackdropType, true));
         ct.ThrowIfCancellationRequested();
     }
 }

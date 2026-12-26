@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddSingleton<InMemoryTorrentRuntimeStateSource>();
         services.AddSingleton<ITorrentRuntimeStateSource>(sp => sp.GetRequiredService<InMemoryTorrentRuntimeStateSource>());
         services.AddSingleton<ITorrentObservations>(sp => sp.GetRequiredService<InMemoryTorrentRuntimeStateSource>());
+        services.AddSingleton<IEngineFeatures>(sp => sp.GetRequiredService<InMemoryTorrentRuntimeStateSource>());
         services.AddSingleton<ITorrentDownloadFactory, TorrentDownloadFactory>();
         services.AddSingleton<ISettingsRepository, SettingsRepository>();
         services.AddSingleton<AppSettingsService>();
@@ -31,6 +32,10 @@ public static class DependencyInjection
         services.AddSingleton<TorrentsModule>();
         services.AddSingleton<ITorrentsModule>(sp => sp.GetRequiredService<TorrentsModule>());
         services.AddSingleton<ITorrentsLifetime>(sp => sp.GetRequiredService<TorrentsModule>());
+        services.AddSingleton<ITorrentWorkspace, TorrentWorkspace>();
+        services.AddSingleton<ITorrentContentDeletion, TorrentContentDeletion>();
+        services.AddSingleton<ITorrentPayloadFiles, WindowsTorrentPayloadFiles>();
+        services.AddSingleton<ITorrentDeletionReportStore, JsonTorrentDeletionReportStore>();
         services.AddSingleton<GetSettingsQuery>();
         services.AddSingleton<UpdateSettingsUseCase>();
         services.AddSingleton<ITorrentSettings, TorrentSettingsModule>();

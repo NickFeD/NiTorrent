@@ -36,7 +36,7 @@ public static class DesktopRegistration
         services.AddHostedService<ContextMenuStartupTask>();
         services.AddSingleton<MainWindowLifecycle>();
         services.AddSingleton<IAppShellLifecycle>(sp => sp.GetRequiredService<MainWindowLifecycle>());
-        services.AddSingleton<ThemeSettingsViewModel>();
+        services.AddTransient<ThemeSettingsViewModel>();
         return services;
     }
 }

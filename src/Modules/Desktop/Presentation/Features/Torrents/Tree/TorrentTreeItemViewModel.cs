@@ -1,6 +1,7 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using NiTorrent.Domain.Torrents;
 
 namespace NiTorrent.Presentation.Features.Torrents.Tree;
 
@@ -28,7 +29,23 @@ public sealed partial class TorrentTreeItemViewModel : ObservableObject
     public bool IsFile => _file != null;
     public string TypeGlyph => IsFolder ? "\uE8B7" : "\uE7C3";
     public long SelectedSize => _folder?.SelectedSize ?? (_file?.IsSelected == true ? _file.Size : 0);
-    public string SizeText => IsPlaceholder ? "" : PreviewSizeFormatter.Format(SelectedSize);
+    public string SizeText
+    {
+        get
+        {
+            if (IsPlaceholder) return "";
+            if (_file is null || _tree.FileProgress is not { } progress) return PreviewSizeFormatter.Format(SelectedSize);
+            var size = PreviewSizeFormatter.Format(_file.Size);
+            return progress.TryGetValue(_file.FullPath, out var bytes) && bytes is long value && _file.Size > 0
+                ? $"{size}   ·   {100d * value / _file.Size:F1} %" : size;
+        }
+    }
+
+    internal void RefreshProgress()
+    {
+        OnPropertyChanged(nameof(SizeText));
+        if (_childrenLoaded) foreach (var child in Children) child.RefreshProgress();
+    }
     public Uri IconUri => new($"ms-appx:///Assets/FileTypes/{GetIconName()}.svg");
 
     private string GetIconName()
@@ -60,6 +77,58 @@ public sealed partial class TorrentTreeItemViewModel : ObservableObject
     public bool IsPlaceholder { get; }
 
     public bool CanToggle => !IsPlaceholder;
+
+    public TorrentFilePriority? Priority => _folder != null ? _folder.Priority : _file?.Priority;
+    public string PriorityText => IsPlaceholder ? "" : Priority switch
+    {
+        TorrentFilePriority.High => "Высокий",
+        TorrentFilePriority.Normal => "Обычный",
+        TorrentFilePriority.Low => "Низкий",
+        TorrentFilePriority.DoNotDownload => "Не скачивать",
+        _ => "Разные"
+    };
+
+    public int PriorityIndex
+    {
+        get => Priority switch
+        {
+            TorrentFilePriority.High => 0,
+            TorrentFilePriority.Normal => 1,
+            TorrentFilePriority.Low => 2,
+            TorrentFilePriority.DoNotDownload => 3,
+            _ => -1
+        };
+        set
+        {
+            if (IsPlaceholder || value is < 0 or > 3 || value == PriorityIndex) return;
+            var priority = value switch
+            {
+                0 => TorrentFilePriority.High,
+                1 => TorrentFilePriority.Normal,
+                2 => TorrentFilePriority.Low,
+                _ => TorrentFilePriority.DoNotDownload
+            };
+            if (_folder != null)
+            {
+                _tree.SetFolderPriority(_folder, priority);
+                _tree.UpdateSelectionUpwards(_folder.Parent);
+            }
+            else if (_file != null)
+            {
+                _file.Priority = priority;
+                _tree.UpdateSelectionUpwards(_file.Parent);
+            }
+            RaiseCheckStateChangedLoadedSubtree();
+            Parent?.RaiseCheckStateChangedUpwards();
+        }
+    }
+
+    private void RaisePriorityChanged()
+    {
+        OnPropertyChanged(nameof(Priority));
+        OnPropertyChanged(nameof(PriorityIndex));
+        OnPropertyChanged(nameof(PriorityText));
+    }
 
     /// <summary>
     /// Tri-state чекбокс:
@@ -124,6 +193,7 @@ public sealed partial class TorrentTreeItemViewModel : ObservableObject
 
             OnPropertyChanged(nameof(IsChecked));
             OnPropertyChanged(nameof(SizeText));
+            RaisePriorityChanged();
             Parent?.RaiseCheckStateChangedUpwards();
         }
     }
@@ -211,6 +281,7 @@ public sealed partial class TorrentTreeItemViewModel : ObservableObject
 
     private void RaiseCheckStateChangedLoadedSubtree()
     {
+        RaisePriorityChanged();
         OnPropertyChanged(nameof(IsChecked));
         OnPropertyChanged(nameof(SizeText));
 
@@ -228,6 +299,7 @@ public sealed partial class TorrentTreeItemViewModel : ObservableObject
 
     private void RaiseCheckStateChangedUpwards()
     {
+        RaisePriorityChanged();
         OnPropertyChanged(nameof(IsChecked));
         OnPropertyChanged(nameof(SizeText));
         Parent?.RaiseCheckStateChangedUpwards();

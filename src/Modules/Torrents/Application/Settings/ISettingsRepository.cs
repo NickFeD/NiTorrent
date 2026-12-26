@@ -3,6 +3,7 @@
 public interface ISettingsRepository
 {
     Task<AppSettings> GetAsync(CancellationToken ct);
-    Task SaveAsync(AppSettings newSettings, CancellationToken ct);
+    /// <summary>Interactive saves disable deferral so a failed draft cannot be flushed after cancellation.</summary>
+    Task SaveAsync(AppSettings newSettings, CancellationToken ct, bool allowDeferredWrite = true);
     Task FlushAsync(CancellationToken ct);
 }

@@ -12,8 +12,10 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../src/NiTorrent.App/Services/TorrentEngineSelectionService.cs" Link="App/TorrentEngineSelectionService.cs" />
     <ProjectReference Include="../../src/Modules/Torrents/Infrastructure/NiTorrent.Infrastructure.csproj" />
     <ProjectReference Include="../../src/Modules/Torrents/Engines/MonoTorrent/NiTorrent.Torrents.MonoTorrent.csproj" />
+    <ProjectReference Include="../../src/Modules/Torrents/Engines/Libtorrent/NiTorrent.Torrents.Libtorrent.csproj" />
     <ProjectReference Include="../../src/Modules/Desktop/Presentation/NiTorrent.Presentation.csproj" />
   </ItemGroup>
 </Project>

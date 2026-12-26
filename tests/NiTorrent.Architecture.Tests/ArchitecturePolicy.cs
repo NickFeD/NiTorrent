@@ -18,13 +18,14 @@ internal static class ArchitecturePolicy
         new("Modules/Torrents/Domain/NiTorrent.Domain.csproj", "NiTorrent.Domain", ["NiTorrent.Torrents.Contracts"], ["NiTorrent.Torrents.Contracts"]),
         new("Modules/Torrents/Application/NiTorrent.Application.csproj", "NiTorrent.Application", ["NiTorrent.Domain", "NiTorrent.Torrents.Contracts"], ["NiTorrent.Domain", "NiTorrent.Torrents.Contracts"]),
         new("Modules/Torrents/Engines/MonoTorrent/NiTorrent.Torrents.MonoTorrent.csproj", "NiTorrent.Torrents.MonoTorrent", ["NiTorrent.Application"], ["NiTorrent.Application", "NiTorrent.Domain", "NiTorrent.Torrents.Contracts"]),
+        new("Modules/Torrents/Engines/Libtorrent/NiTorrent.Torrents.Libtorrent.csproj", "NiTorrent.Torrents.Libtorrent", ["NiTorrent.Application"], ["NiTorrent.Application", "NiTorrent.Domain", "NiTorrent.Torrents.Contracts"]),
         new("Modules/Torrents/Infrastructure/NiTorrent.Infrastructure.csproj", "NiTorrent.Infrastructure", ["NiTorrent.Application"], ["NiTorrent.Application", "NiTorrent.Domain", "NiTorrent.Torrents.Contracts"]),
         new("Modules/Desktop/Contracts/NiTorrent.Desktop.Contracts.csproj", "NiTorrent.Desktop.Contracts", [], []),
         new("Modules/Desktop/Presentation/NiTorrent.Presentation.csproj", "NiTorrent.Presentation", ["NiTorrent.Torrents.Contracts", "NiTorrent.Desktop.Contracts", "NiTorrent.Updates.Contracts"], ["NiTorrent.Torrents.Contracts", "NiTorrent.Desktop.Contracts", "NiTorrent.Updates.Contracts"]),
         new("Modules/Desktop/WinUI/NiTorrent.Desktop.WinUI.csproj", "NiTorrent.Desktop.WinUI", ["NiTorrent.Presentation"], ["NiTorrent.Presentation", "NiTorrent.Torrents.Contracts", "NiTorrent.Desktop.Contracts", "NiTorrent.Updates.Contracts"]),
         new("Modules/Updates/Contracts/NiTorrent.Updates.Contracts.csproj", "NiTorrent.Updates.Contracts", [], []),
         new("Modules/Updates/Windows/NiTorrent.Updates.Windows.csproj", "NiTorrent.Updates.Windows", ["NiTorrent.Updates.Contracts"], ["NiTorrent.Updates.Contracts"]),
-        new("NiTorrent.App/NiTorrent.App.csproj", "NiTorrent.App", ["NiTorrent.Infrastructure", "NiTorrent.Torrents.MonoTorrent", "NiTorrent.Desktop.WinUI", "NiTorrent.Updates.Windows"], ["NiTorrent.Infrastructure", "NiTorrent.Torrents.MonoTorrent", "NiTorrent.Desktop.WinUI", "NiTorrent.Updates.Windows", "NiTorrent.Presentation", "NiTorrent.Torrents.Contracts", "NiTorrent.Desktop.Contracts", "NiTorrent.Updates.Contracts"])
+        new("NiTorrent.App/NiTorrent.App.csproj", "NiTorrent.App", ["NiTorrent.Infrastructure", "NiTorrent.Torrents.MonoTorrent", "NiTorrent.Torrents.Libtorrent", "NiTorrent.Desktop.WinUI", "NiTorrent.Updates.Windows"], ["NiTorrent.Infrastructure", "NiTorrent.Torrents.MonoTorrent", "NiTorrent.Torrents.Libtorrent", "NiTorrent.Desktop.WinUI", "NiTorrent.Updates.Windows", "NiTorrent.Presentation", "NiTorrent.Torrents.Contracts", "NiTorrent.Desktop.Contracts", "NiTorrent.Updates.Contracts"])
     ];
 
     internal static bool Allows(string assembly, string dependency) =>

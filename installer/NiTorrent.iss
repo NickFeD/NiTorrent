@@ -1,9 +1,21 @@
-#define MyAppName "NiTorrent"
+﻿#define MyAppName "NiTorrent"
 #define MyAppPublisher "NickFeD"
 #define MyAppExeName "NiTorrent.App.exe"
-#define MyAppVersion GetEnv("APP_VERSION")
-#define MySourceDir GetEnv("PUBLISH_DIR")
-#define MyOutputDir GetEnv("INSTALLER_OUTPUT_DIR")
+#define PublishDir GetEnv("PUBLISH_DIR")
+#define InstallerDir GetEnv("INSTALLER_OUTPUT_DIR")
+#define MySourceDir (PublishDir != "" ? PublishDir : AddBackslash(SourcePath) + "..\publish\win-x64")
+#define MyOutputDir (InstallerDir != "" ? InstallerDir : AddBackslash(SourcePath) + "..\installer-output")
+#define MyAppExe AddBackslash(MySourceDir) + MyAppExeName
+#if !FileExists(MyAppExe) || !FileExists(AddBackslash(MySourceDir) + "coreclr.dll") || !FileExists(AddBackslash(MySourceDir) + "Microsoft.UI.Xaml.dll") || !FileExists(AddBackslash(MySourceDir) + "NiTorrent.App.pri") || !FileExists(AddBackslash(MySourceDir) + "nitorrent_libtorrent.dll")
+  #error "The complete self-contained win-x64 publish output is required. Run installer\Build-Installer.ps1."
+#endif
+#define MyAppVersion GetStringFileInfo(MyAppExe, "ProductVersion")
+#if MyAppVersion == ""
+  #error "The published app executable does not contain a product version."
+#endif
+#if GetEnv("APP_VERSION") != "" && GetEnv("APP_VERSION") != MyAppVersion
+  #error "APP_VERSION does not match the published executable. Rebuild the application."
+#endif
 
 [Setup]
 ; ВАЖНО: AppId не менять после первого релиза.
@@ -12,6 +24,8 @@ AppId={{9A89E2C6-684A-4A37-9F8B-7D2F6B39C411}
 
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#GetVersionNumbersString(MyAppExe)}
+VersionInfoProductTextVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 
 AppPublisherURL=https://github.com/NickFeD/NiTorrent
@@ -31,6 +45,7 @@ OutputBaseFilename=NiTorrent-Setup-v{#MyAppVersion}-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\src\NiTorrent.App\Assets\AppIcon.ico
 
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -50,7 +65,13 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительно:"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[CustomMessages]
+russian.DesktopShortcut=Создать ярлык на рабочем столе
+english.DesktopShortcut=Create a desktop shortcut
+russian.ChooseDefault=Открыть настройки Windows для выбора NiTorrent по умолчанию для .torrent
+english.ChooseDefault=Open Windows Settings to choose NiTorrent as the default for .torrent files
 
 [Files]
 ; Кладём весь publish output внутрь {app}.
@@ -77,7 +98,6 @@ Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueN
 ; .torrent file association
 ; ============================================================
 
-Root: HKCU; Subkey: "Software\Classes\.torrent"; ValueType: string; ValueName: ""; ValueData: "NiTorrent.TorrentFile"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\.torrent\OpenWithProgids"; ValueType: none; ValueName: "NiTorrent.TorrentFile"; Flags: uninsdeletevalue
 
 Root: HKCU; Subkey: "Software\Classes\NiTorrent.TorrentFile"; ValueType: string; ValueName: ""; ValueData: "Torrent file"; Flags: uninsdeletekey
@@ -88,18 +108,11 @@ Root: HKCU; Subkey: "Software\Classes\NiTorrent.TorrentFile\shell\open\command";
 ; magnet: URL protocol association
 ; ============================================================
 
-Root: HKCU; Subkey: "Software\Classes\magnet"; ValueType: string; ValueName: ""; ValueData: "URL:Magnet Protocol"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Classes\magnet"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Classes\magnet\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\magnet\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\NiTorrent.Magnet"; ValueType: string; ValueName: ""; ValueData: "URL:Magnet Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\NiTorrent.Magnet"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\NiTorrent.Magnet\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\NiTorrent.Magnet\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Запустить NiTorrent"; Flags: nowait postinstall skipifsilent
-
-[UninstallDelete]
-; Удалить всё содержимое папки приложения.
-; Это удалит и файлы, которые положил установщик, и файлы, которые приложение создало после установки.
-Type: filesandordirs; Name: "{app}\*"
-
-; После удаления содержимого удалить саму папку {app}, если она стала пустой.
-Type: dirifempty; Name: "{app}"
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "ms-settings:defaultapps?registeredAppUser={#MyAppName}"; Description: "{cm:ChooseDefault}"; Flags: shellexec nowait postinstall skipifsilent unchecked

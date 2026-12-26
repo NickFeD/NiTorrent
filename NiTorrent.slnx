@@ -17,6 +17,7 @@
   <Folder Name="/Modules/Torrents/">
     <Project Path="src/Modules/Torrents/Contracts/NiTorrent.Torrents.Contracts.csproj" />
     <Project Path="src/Modules/Torrents/Engines/MonoTorrent/NiTorrent.Torrents.MonoTorrent.csproj" />
+    <Project Path="src/Modules/Torrents/Engines/Libtorrent/NiTorrent.Torrents.Libtorrent.csproj" />
     <Project Path="src/Modules/Torrents/Application/NiTorrent.Application.csproj" Id="b48c459c-669e-457a-bd51-819396ab0970" />
     <Project Path="src/Modules/Torrents/Domain/NiTorrent.Domain.csproj" Id="e515169e-7d2f-4644-bec4-1806aa23dbd6" />
     <Project Path="src/Modules/Torrents/Infrastructure/NiTorrent.Infrastructure.csproj" Id="bc1fef36-c2a9-4eef-a632-a1ea04208650" />

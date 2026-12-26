@@ -16,6 +16,9 @@ public sealed partial class ThemeSettingPage : Page
         Bindings.Update();
     }
 
+    public Task<bool> CanLeaveAsync() => SettingsChanges.ConfirmAsync(this, ViewModel.CanEdit,
+        () => ViewModel.HasUnsavedChanges, ViewModel.SaveCommand, ViewModel.ReloadCommand);
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;

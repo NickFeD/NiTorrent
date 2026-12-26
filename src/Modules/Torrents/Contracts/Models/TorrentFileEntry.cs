@@ -8,5 +8,13 @@ public sealed class TorrentFileEntry(
 {
     public string FullPath { get; set; } = FullPath;
     public long SizeByte { get; set; } = SizeByte;
-    public bool IsSelected { get; set; } = IsSelected;
+    public TorrentFilePriority Priority { get; set; } = IsSelected
+        ? TorrentFilePriority.Normal : TorrentFilePriority.DoNotDownload;
+    public bool IsSelected
+    {
+        get => Priority != TorrentFilePriority.DoNotDownload;
+        set => Priority = value
+            ? (IsSelected ? Priority : TorrentFilePriority.Normal)
+            : TorrentFilePriority.DoNotDownload;
+    }
 };

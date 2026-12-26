@@ -1,4 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 using NiTorrent.Application.Settings;
 using NiTorrent.Application.Settings.Enums;
 using NiTorrent.Domain.Torrents;
@@ -85,16 +85,17 @@ public sealed class ModuleContractTests
         await f.Host.StartAsync();
         var module = f.Host.Services.GetRequiredService<ITorrentSettings>();
         var draft = await module.GetAsync();
-        var originalConnections = draft.EngineSettings.MaximumConnections;
-        draft.EngineSettings.MaximumConnections = 17;
-        Assert.Equal(originalConnections, (await module.GetAsync()).EngineSettings.MaximumConnections);
+        var originalConnections = draft.MonoTorrent.MaximumConnections;
+        draft.MonoTorrent.MaximumConnections = 17;
+        Assert.Equal(originalConnections, (await module.GetAsync()).MonoTorrent.MaximumConnections);
         draft.CloseBehavior = AppCloseBehavior.MinimizeToTray;
-        await module.SaveAsync(draft);
-        draft.EngineSettings.MaximumConnections = 999;
+        await module.SaveProfileAsync(draft.MonoTorrent);
+        await module.SaveCloseBehaviorAsync(draft.CloseBehavior);
+        draft.MonoTorrent.MaximumConnections = 999;
         var current = module.Current;
-        Assert.Equal(17, current.EngineSettings.MaximumConnections);
+        Assert.Equal(17, current.MonoTorrent.MaximumConnections);
         Assert.Equal(AppCloseBehavior.MinimizeToTray, current.CloseBehavior);
-        current.EngineSettings.AllowDht = false;
-        Assert.True(module.Current.EngineSettings.AllowDht);
+        current.MonoTorrent.AllowDht = false;
+        Assert.True(module.Current.MonoTorrent.AllowDht);
     }
 }

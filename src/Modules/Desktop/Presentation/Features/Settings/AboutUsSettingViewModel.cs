@@ -1,8 +1,8 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NiTorrent.Application.Abstractions;
 
 namespace NiTorrent.Presentation.Features.Settings;
 
-public partial class AboutUsSettingViewModel : ObservableObject
+public sealed class AboutUsSettingViewModel(IAppInfo appInfo)
 {
-
+    public string Product => $"NiTorrent {appInfo.VersionWithPrefix}";
 }

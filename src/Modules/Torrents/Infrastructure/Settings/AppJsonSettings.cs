@@ -17,6 +17,9 @@ public class AppJsonSettings : JsonSettings
     {
     }
 
-    public TorrentEngineSettings EngineSettings { get; set; } = new TorrentEngineSettings();
+    public MonoTorrentSettings? MonoTorrent { get; set; }
+    public LibtorrentSettings? Libtorrent { get; set; }
+    public MonoTorrentSettings? EngineSettings { get; set; }
+    public bool ShouldSerializeEngineSettings() => false;
     public AppCloseBehavior CloseBehavior { get; set; } = AppCloseBehavior.AskUser;
 }

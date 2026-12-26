@@ -1,15 +1,33 @@
-﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="TransferDown" Color="#005EAD"/>
+            <SolidColorBrush x:Key="TransferUp" Color="#AE4F00"/>
+            <SolidColorBrush x:Key="WorkspaceBody" Color="#F5F7FA"/>
+            <SolidColorBrush x:Key="WorkspaceSurface" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="WorkspaceBorder" Color="#D7DEE4"/>
+            <SolidColorBrush x:Key="WorkspaceCard" Color="#EDF2F6"/>
             <x:String x:Key="HeaderCover">/Assets/Cover/CoverLight.png</x:String>
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="TransferDown" Color="#4AA2FF"/>
+            <SolidColorBrush x:Key="TransferUp" Color="#FFAD4D"/>
+            <SolidColorBrush x:Key="WorkspaceBody" Color="#222B33"/>
+            <SolidColorBrush x:Key="WorkspaceSurface" Color="#26313A"/>
+            <SolidColorBrush x:Key="WorkspaceBorder" Color="#414C56"/>
+            <SolidColorBrush x:Key="WorkspaceCard" Color="#303841"/>
             <x:String x:Key="HeaderCover">/Assets/Cover/CoverDark.png</x:String>
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="TransferDown" Color="{ThemeResource SystemColorHighlightColor}"/>
+            <SolidColorBrush x:Key="TransferUp" Color="{ThemeResource SystemColorWindowTextColor}"/>
+            <SolidColorBrush x:Key="WorkspaceBody" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="WorkspaceSurface" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="WorkspaceBorder" Color="{ThemeResource SystemColorWindowTextColor}"/>
+            <SolidColorBrush x:Key="WorkspaceCard" Color="{ThemeResource SystemColorWindowColor}"/>
             <x:String x:Key="HeaderCover">/Assets/Cover/CoverDark.png</x:String>
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>

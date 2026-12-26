@@ -1,10 +1,9 @@
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 using NiTorrent.Application.Settings;
 using NiTorrent.Application.Settings.Enums;
 using NiTorrent.Infrastructure.Settings;
 using Xunit;
 using Microsoft.Extensions.DependencyInjection;
-using NiTorrent.Presentation.Abstractions;
 using NiTorrent.Presentation.Features.Settings;
 
 namespace NiTorrent.Lifecycle.Tests;
@@ -22,32 +21,19 @@ public sealed class TraySettingsTests
         await repository.SaveAsync(new AppSettings
         {
             CloseBehavior = AppCloseBehavior.MinimizeToTray,
-            EngineSettings = new() { MaximumConnections = 87, AllowDht = false }
+            MonoTorrent = new() { MaximumConnections = 87, AllowDht = false }
         }, default);
         await f.Host.StartAsync();
-        var settings = f.Host.Services.GetRequiredService<AppSettingsService>();
-        var editor = new TorrentSettingsViewModel(new TorrentSettingsModule(settings, new GetSettingsQuery(repository),
-            new UpdateSettingsUseCase(settings, new EngineSettings(), f.Session)), new Picker());
+        var editor = new AppBehaviorSettingsViewModel(f.Host.Services.GetRequiredService<NiTorrent.Torrents.Contracts.ITorrentSettings>());
         await editor.EnsureLoadedAsync();
         Assert.Equal((int)AppCloseBehavior.MinimizeToTray, editor.CloseBehaviorIndex);
         editor.CloseBehaviorIndex = (int)behavior;
         await editor.SaveCommand.ExecuteAsync(null);
         var saved = await repository.GetAsync(default);
         Assert.Equal(behavior, saved.CloseBehavior);
-        Assert.Equal(87, saved.EngineSettings.MaximumConnections);
-        Assert.False(saved.EngineSettings.AllowDht);
+        Assert.Equal(87, saved.MonoTorrent.MaximumConnections);
+        Assert.False(saved.MonoTorrent.AllowDht);
         Assert.False(editor.HasUnsavedChanges);
-    }
-
-    private sealed class EngineSettings : IEngineSettingsService
-    {
-        public Task InitializeAsync(CancellationToken ct) => Task.CompletedTask;
-        public Task ApplySettingsAsync(TorrentEngineSettings settings, CancellationToken ct) => Task.CompletedTask;
-    }
-    private sealed class Picker : IPickerHelper
-    {
-        public Task<string?> PickSingleFilePathAsync(params string[] fileTypes) => throw new NotSupportedException();
-        public Task<string?> PickSingleFolderPathAsync(CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     [Fact]

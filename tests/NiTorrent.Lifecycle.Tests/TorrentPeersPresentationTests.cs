@@ -10,6 +10,20 @@ namespace NiTorrent.Lifecycle.Tests;
 public sealed class TorrentPeersPresentationTests
 {
     [Fact]
+    public void MissingFeatureExplainsUnsupportedWithoutBecomingBusy()
+    {
+        var vm = new TorrentPeersViewModel(new NoFeatures(), new QueuedUi(), new());
+        vm.SetTarget(Guid.NewGuid(), true);
+        vm.Activate();
+        Assert.False(vm.IsBusy);
+        Assert.Empty(vm.Peers);
+        Assert.Contains("не поддерживаются", vm.Message);
+        vm.Deactivate();
+    }
+
+    private sealed class NoFeatures : IEngineFeatures { }
+
+    [Fact]
     public async Task TabTorrentAndTrayTransitionsReleaseLeasesAndRejectLateReplies()
     {
         var source = new Observations();
@@ -23,7 +37,7 @@ public sealed class TorrentPeersPresentationTests
         Assert.Empty(source.Leases);
         vm.SetTarget(firstId, true);
         var first = Assert.Single(source.Leases);
-        Assert.Equal(new(TorrentObservationKind.Peers, firstId), first.Request);
+        Assert.Equal(firstId, first.TorrentId);
         await first.Send(Snapshot(firstId, "first"));
         vm.SetTarget(secondId, true);
         Assert.True(first.Disposed);
@@ -31,6 +45,9 @@ public sealed class TorrentPeersPresentationTests
         Assert.Empty(vm.Peers);
         var second = source.Leases.Last();
         await second.Send(Snapshot(secondId, "second"));
+        ui.Drain();
+        Assert.Equal("second", Assert.Single(vm.Peers).Key);
+        await second.Send(Snapshot(firstId, "wrong-torrent"));
         ui.Drain();
         Assert.Equal("second", Assert.Single(vm.Peers).Key);
         vm.SetTarget(secondId, false);
@@ -69,7 +86,7 @@ public sealed class TorrentPeersPresentationTests
         Assert.Same(row, Assert.Single(vm.Peers));
         Assert.Same(row, vm.SelectedPeer);
         Assert.Equal(SizeFormatter.FormatSpeed(200), row.DownloadSpeed);
-        await lease.Send(new(new Dictionary<Guid, TorrentRuntimeStatus>(), 0, 0, TorrentConnectionState.Disconnected));
+        await lease.Send(new(id, [], TorrentConnectionState.Disconnected));
         ui.Drain();
         Assert.Same(row, Assert.Single(vm.Peers));
         Assert.Contains("последние", vm.Message);
@@ -78,7 +95,7 @@ public sealed class TorrentPeersPresentationTests
         Assert.Empty(vm.Peers);
         Assert.Null(vm.SelectedPeer);
         Assert.Equal("Нет подключённых пиров", vm.Message);
-        await lease.Send(new(new Dictionary<Guid, TorrentRuntimeStatus>(), 0, 0, TorrentConnectionState.Unsupported, "Движок не предоставляет пиры"));
+        await lease.Send(new(id, [], TorrentConnectionState.Unsupported, "Движок не предоставляет пиры"));
         ui.Drain();
         Assert.Equal("Движок не предоставляет пиры", vm.Message);
         Assert.False(vm.IsBusy);
@@ -96,11 +113,8 @@ public sealed class TorrentPeersPresentationTests
         Assert.Equal("Сид, Запрашивает данные, Ограничивает передачу нам", row.Flags);
     }
 
-    private static TorrentObservationSnapshot Snapshot(Guid id, string? key = null, long speed = 0) =>
-        new(new Dictionary<Guid, TorrentRuntimeStatus>(), 0, 0, TorrentConnectionState.Connected)
-        {
-            Peers = new(id, key is null ? [] : [new(key, "127.0.0.1:123", "client", 50, speed, 0, false, false, false)], TorrentConnectionState.Connected)
-        };
+    private static TorrentPeersSnapshot Snapshot(Guid id, string? key = null, long speed = 0) =>
+        new(id, key is null ? [] : [new(key, "127.0.0.1:123", "client", 50, speed, 0, false, false, false)], TorrentConnectionState.Connected);
 
     private sealed class QueuedUi : IUiDispatcher
     {
@@ -109,21 +123,23 @@ public sealed class TorrentPeersPresentationTests
         public Task EnqueueAsync(Action action, CancellationToken ct = default) { _pending.Enqueue(action); return Task.CompletedTask; }
         public void Drain() { while (_pending.TryDequeue(out var action)) action(); }
     }
-    private sealed class Observations : ITorrentObservations
+    private sealed class Observations : IEngineFeatures, ITorrentObservationFeature<TorrentPeersSnapshot>
     {
+        public ITorrentObservationFeature<TorrentPeersSnapshot>? Peers => this;
+        public EngineFeatureInfo Info { get; } = new("test.peers", "Test feature");
         public List<Lease> Leases { get; } = [];
-        public IDisposable Observe(TorrentObservationRequest request, Func<TorrentObservationSnapshot, CancellationToken, Task> observer)
+        public IDisposable Observe(Guid torrentId, Func<TorrentPeersSnapshot, CancellationToken, Task> observer)
         {
-            var lease = new Lease(request, observer);
+            var lease = new Lease(torrentId, observer);
             Leases.Add(lease);
             return lease;
         }
     }
-    private sealed class Lease(TorrentObservationRequest request, Func<TorrentObservationSnapshot, CancellationToken, Task> observer) : IDisposable
+    private sealed class Lease(Guid torrentId, Func<TorrentPeersSnapshot, CancellationToken, Task> observer) : IDisposable
     {
-        public TorrentObservationRequest Request { get; } = request;
+        public Guid TorrentId { get; } = torrentId;
         public bool Disposed { get; private set; }
-        public Task Send(TorrentObservationSnapshot snapshot) => observer(snapshot, default);
+        public Task Send(TorrentPeersSnapshot snapshot) => observer(snapshot, default);
         public void Dispose() => Disposed = true;
     }
 }

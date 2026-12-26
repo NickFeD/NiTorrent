@@ -100,18 +100,23 @@ public sealed class ModuleArchitectureTests
         Assert.Contains("NiTorrent.Torrents.Engines.MonoTorrent.MonoTorrentRegistration", types);
         Assert.DoesNotContain(types, name => name.StartsWith("NiTorrent.Torrents.Engines.MonoTorrent.", StringComparison.Ordinal)
             && name != "NiTorrent.Torrents.Engines.MonoTorrent.MonoTorrentRegistration");
+        Assert.Contains("NiTorrent.Torrents.Engines.Libtorrent.LibtorrentRegistration", types);
+        Assert.DoesNotContain(types, name => name.StartsWith("NiTorrent.Torrents.Engines.Libtorrent.", StringComparison.Ordinal)
+            && name != "NiTorrent.Torrents.Engines.Libtorrent.LibtorrentRegistration");
     }
 
-    [Fact]
-    public void EngineImplementationHasOnlyOnePublicRegistrationEntry()
+    [Theory]
+    [InlineData("NiTorrent.Torrents.MonoTorrent", "MonoTorrentRegistration")]
+    [InlineData("NiTorrent.Torrents.Libtorrent", "LibtorrentRegistration")]
+    public void EngineImplementationHasOnlyOnePublicRegistrationEntry(string assembly, string registration)
     {
-        using var stream = File.OpenRead(Path.Combine(Output, "NiTorrent.Torrents.MonoTorrent.dll"));
+        using var stream = File.OpenRead(Path.Combine(Output, assembly + ".dll"));
         using var pe = new PEReader(stream);
         var metadata = pe.GetMetadataReader();
         var exported = metadata.TypeDefinitions.Select(h => metadata.GetTypeDefinition(h))
             .Where(t => (t.Attributes & System.Reflection.TypeAttributes.VisibilityMask) == System.Reflection.TypeAttributes.Public)
             .Select(t => metadata.GetString(t.Name));
-        Assert.Equal(new[] { "MonoTorrentRegistration" }, exported);
+        Assert.Equal(new[] { registration }, exported);
     }
 
     [Theory]

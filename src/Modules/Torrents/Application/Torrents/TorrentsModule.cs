@@ -55,7 +55,7 @@ public sealed class TorrentsModule(ITorrentRepository repository, ITorrentSessio
     public void RequestStop() => session.RequestStop();
     private static TorrentListItem Map(TorrentDownload item) =>
         new(item.Id, item.InfoHash, item.Name, item.SavePath, item.Size, item.Status);
-    private static TorrentFileEntry CopyFile(TorrentFileEntry file) => new(file.FullPath, file.SizeByte, file.IsSelected);
+    private static TorrentFileEntry CopyFile(TorrentFileEntry file) => new(file.FullPath, file.SizeByte, file.IsSelected) { Priority = file.Priority };
     private static TorrentSource CopySource(TorrentSource source) => source is TorrentSource.TorrentBytes bytes
         ? new TorrentSource.TorrentBytes(bytes.Bytes.ToArray()) : source;
 }

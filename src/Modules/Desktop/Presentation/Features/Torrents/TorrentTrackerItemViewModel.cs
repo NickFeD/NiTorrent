@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 using NiTorrent.Torrents.Contracts;
 
@@ -17,9 +17,14 @@ public sealed class TorrentTrackerItemViewModel : ObservableObject
         Update(snapshot);
     }
 
+    public TorrentTrackerSnapshot? Data { get; private set; }
+
     public void Update(TorrentTrackerSnapshot snapshot)
     {
+        Data = snapshot;
         Uri = snapshot.Uri;
+        HasFailure = !string.IsNullOrWhiteSpace(snapshot.Failure) ||
+            snapshot.Status is TorrentTrackerStatus.Offline or TorrentTrackerStatus.InvalidResponse;
         TierText = $"Группа {snapshot.Tier}";
         OnPropertyChanged(nameof(TierText));
         Status = snapshot.Status switch
@@ -37,6 +42,8 @@ public sealed class TorrentTrackerItemViewModel : ObservableObject
             : !string.IsNullOrWhiteSpace(snapshot.Warning) ? snapshot.Warning : "";
     }
 
+    private bool _hasFailure;
+    public bool HasFailure { get => _hasFailure; private set => SetProperty(ref _hasFailure, value); }
     private string _uri = string.Empty;
     private string _status = "Unknown";
     private string _lastAnnounce = "—";

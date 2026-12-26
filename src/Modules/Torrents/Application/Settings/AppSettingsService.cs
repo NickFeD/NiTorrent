@@ -2,22 +2,16 @@
 
 public sealed class AppSettingsService(ISettingsRepository repository)
 {
-    private readonly ISettingsRepository _repository = repository;
-
-    public AppSettings Current { get; private set; } = new AppSettings(); //AppSettings.Default;
-
-    public event Action<AppSettings>? Changed;
+    public AppSettings Current { get; private set; } = new();
 
     public async Task InitializeAsync(CancellationToken ct = default)
     {
-        Current = await _repository.GetAsync(ct);
-        Changed?.Invoke(Current);
+        Current = (await repository.GetAsync(ct).ConfigureAwait(false)).Copy();
     }
 
-    public async Task UpdateAsync(AppSettings newSettings, CancellationToken ct = default)
+    internal async Task UpdateAsync(AppSettings settings, CancellationToken ct)
     {
-        await _repository.SaveAsync(newSettings, ct);
-        Current = newSettings;
-        Changed?.Invoke(Current);
+        await repository.SaveAsync(settings, ct, allowDeferredWrite: false).ConfigureAwait(false);
+        Current = settings;
     }
 }

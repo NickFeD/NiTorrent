@@ -1,0 +1,33 @@
+<Page x:Class="NiTorrent.App.Views.AppBehaviorSettingPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:dev="using:DevWinUI" Background="{ThemeResource WorkspaceBody}">
+    <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid Padding="24,20,24,24">
+            <StackPanel MaxWidth="992" Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="22" MinHeight="36" Margin="0,0,0,26">
+                    <FontIcon Glyph="&#xE8A7;" FontSize="28" Foreground="{ThemeResource TransferDown}"/>
+                    <TextBlock Text="Закрытие окна и работа в трее" FontSize="17" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="При закрытии главного окна">
+                    <ComboBox IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" Width="290" HorizontalContentAlignment="Center" AutomationProperties.Name="При закрытии главного окна"
+                              SelectedIndex="{x:Bind ViewModel.CloseBehaviorIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="Завершить приложение"/>
+                        <ComboBoxItem Content="Свернуть в трей"/>
+                        <ComboBoxItem Content="Спрашивать"/>
+                    </ComboBox>
+                </dev:SettingsCard>
+                <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="Команда «Выход» в трее">
+                    <Border Style="{StaticResource WorkspaceSettingValue}">
+                        <TextBlock Text="Завершить приложение" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </dev:SettingsCard>
+                <InfoBar Severity="Error" IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}" IsClosable="False"/>
+                <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" Margin="0,24,0,0">
+                    <Button IsEnabled="{x:Bind ViewModel.CanApply, Mode=OneWay}" Content="Отмена" Style="{StaticResource WorkspaceSettingCancel}" Command="{x:Bind ViewModel.ReloadCommand}"/>
+                    <Button IsEnabled="{x:Bind ViewModel.CanApply, Mode=OneWay}" Content="Сохранить" Style="{StaticResource WorkspaceSettingSave}" Command="{x:Bind ViewModel.SaveCommand}"/>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

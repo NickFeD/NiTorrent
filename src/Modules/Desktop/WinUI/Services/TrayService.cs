@@ -1,10 +1,12 @@
 using H.NotifyIcon.Core;
 using Microsoft.Extensions.Logging;
-using NiTorrent.Application.Torrents.Abstract;
-using NiTorrent.Application.Torrents.DTo;
+using Microsoft.UI.Dispatching;
+using System.Runtime.InteropServices;
 using NiTorrent.Torrents.Contracts;
 using NiTorrent.Presentation;
 using NiTorrent.Presentation.Abstractions;
+using NiTorrent.Presentation.Features.Torrents;
+using NiTorrent.Presentation.Tray;
 using NativeTrayIcon = H.NotifyIcon.Core.TrayIcon;
 
 namespace NiTorrent.App.Services;
@@ -19,6 +21,13 @@ public sealed partial class TrayService(IUiDispatcher ui, ITorrentObservations o
     private readonly CancellationTokenSource _stopping = new();
     private bool _bulkBusy;
     private FluentTrayMenu? _menu;
+    private TrayActivityWindow? _activity;
+    private IDisposable? _activityObservation;
+    private readonly SpeedHistory _history = new();
+    private readonly TrayActivityState _activityState = new();
+    private readonly TrayClickSequence _clicks = new();
+    private DispatcherQueueTimer? _clickTimer;
+    private System.Drawing.Point _clickPosition;
     private bool _disposed;
     private IDisposable? _observation;
     private int _observationVersion;
@@ -27,6 +36,7 @@ public sealed partial class TrayService(IUiDispatcher ui, ITorrentObservations o
     public event Func<Task>? ExitRequested;
     public event Action? RecoveryRequested;
     public event Action<int>? BulkFailed;
+    public event Action<TrayNavigationTarget>? NavigationRequested;
 
     public void Show()
     {
@@ -51,11 +61,16 @@ public sealed partial class TrayService(IUiDispatcher ui, ITorrentObservations o
 
     public void Hide()
     {
-        _menu?.Dispose();
+        CancelPendingClick();
+        HideActivity();
+        var menu = _menu;
         _menu = null;
+        try { menu?.Dispose(); }
+        catch (Exception ex) { logger.LogWarning(ex, "[Tray] Menu cleanup failed"); }
         ++_observationVersion;
         _observation?.Dispose();
         _observation = null;
+        _snapshot = null;
         var tray = _tray;
         _tray = null;
         if (tray is not null)
@@ -87,22 +102,87 @@ public sealed partial class TrayService(IUiDispatcher ui, ITorrentObservations o
 
     private void OnMouseEvent(object? sender, MessageWindow.MouseEventReceivedEventArgs args)
     {
-        if (args.MouseEvent == MouseEvent.IconLeftDoubleClick)
-            ui.TryEnqueue(() => OpenRequested?.Invoke());
-        else if (args.MouseEvent == MouseEvent.IconRightMouseUp)
-            ui.TryEnqueue(() => ShowMenuSafely(args.Point));
+        var tray = _tray;
+        var position = args.Point;
+        var mouseEvent = args.MouseEvent;
+        ui.TryEnqueue(() =>
+        {
+            if (tray is null || tray != _tray || _disposed) return;
+            switch (mouseEvent)
+            {
+                case MouseEvent.IconLeftMouseDown:
+                    _clicks.Press();
+                    break;
+                case MouseEvent.IconLeftMouseUp:
+                    var delay = GetDoubleClickTime();
+                    if (_clicks.Release(Environment.TickCount64, delay))
+                    {
+                        _clickPosition = position;
+                        ArmClickTimer(delay);
+                    }
+                    break;
+                case MouseEvent.IconLeftDoubleClick:
+                    _clickTimer?.Stop();
+                    _clicks.DoubleClick();
+                    OpenRequested?.Invoke();
+                    break;
+                case MouseEvent.IconRightMouseUp:
+                    CancelPendingClick();
+                    ShowMenuSafely(position);
+                    break;
+            }
+        });
     }
 
     private void OnKeyboardEvent(object? sender, MessageWindow.KeyboardEventReceivedEventArgs args)
     {
-        if (args.KeyboardEvent == KeyboardEvent.ContextMenu) ui.TryEnqueue(() => ShowMenuSafely(args.Point));
-        else if (args.KeyboardEvent == KeyboardEvent.KeySelect) ui.TryEnqueue(() => OpenRequested?.Invoke());
+        var tray = _tray;
+        var position = args.Point;
+        var keyboardEvent = args.KeyboardEvent;
+        ui.TryEnqueue(() =>
+        {
+            if (tray is null || tray != _tray || _disposed) return;
+            CancelPendingClick();
+            if (keyboardEvent == KeyboardEvent.ContextMenu) ShowMenuSafely(position);
+            else if (keyboardEvent == KeyboardEvent.KeySelect) OpenRequested?.Invoke();
+        });
+    }
+
+    private void ArmClickTimer(long milliseconds)
+    {
+        if (_clickTimer is null)
+        {
+            _clickTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            _clickTimer.IsRepeating = false;
+            _clickTimer.Tick += OnClickTimer;
+        }
+        _clickTimer.Stop();
+        _clickTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, milliseconds));
+        _clickTimer.Start();
+    }
+
+    private void OnClickTimer(DispatcherQueueTimer sender, object args)
+    {
+        if (_tray is null || _disposed || _clicks.Remaining(Environment.TickCount64) is not { } remaining) return;
+        if (remaining > 0) { ArmClickTimer(remaining); return; }
+        CancelPendingClick();
+        ShowActivitySafely(_clickPosition);
+    }
+
+    private void CancelPendingClick()
+    {
+        _clickTimer?.Stop();
+        _clicks.Reset();
     }
 
     private string SpeedText()
     {
-        var suffix = _snapshot?.Connection == TorrentConnectionState.Disconnected ? " • связь потеряна" : "";
-        return $"↓ {SizeFormatter.FormatSpeed(_snapshot?.DownloadSpeed ?? 0)}    ↑ {SizeFormatter.FormatSpeed(_snapshot?.UploadSpeed ?? 0)}{suffix}";
+        return _snapshot?.Connection switch
+        {
+            TorrentConnectionState.Connected => $"↓ {SizeFormatter.FormatSpeed(_snapshot.DownloadSpeed)}    ↑ {SizeFormatter.FormatSpeed(_snapshot.UploadSpeed)}",
+            TorrentConnectionState.Disconnected => "Связь с движком потеряна",
+            _ => "Ожидание движка…"
+        };
     }
     private string BuildTooltip() => $"NiTorrent • {SpeedText()}";
     private Task OnStatusesChanged(TorrentObservationSnapshot snapshot, int version, CancellationToken ct)
@@ -111,10 +191,79 @@ public sealed partial class TrayService(IUiDispatcher ui, ITorrentObservations o
         {
             if (_tray is not { } tray || version != _observationVersion) return;
             _snapshot = snapshot;
+            if (snapshot.Connection == TorrentConnectionState.Connected)
+                _history.Add(SpeedHistory.Now, snapshot.DownloadSpeed, snapshot.UploadSpeed);
             try { tray.UpdateToolTip(BuildTooltip()); }
             catch (Exception ex) { logger.LogWarning(ex, "[Tray] Tooltip update failed"); }
             _menu?.Update(SpeedText(), _bulkBusy);
+            UpdateActivitySpeeds();
         }, ct);
+    }
+
+    private void UpdateActivitySpeeds()
+    {
+        var live = _snapshot is { Connection: TorrentConnectionState.Connected } ? _snapshot : null;
+        _activity?.UpdateSpeeds(live?.DownloadSpeed, live?.UploadSpeed, themeService.ActualTheme);
+    }
+
+    private void ShowActivitySafely(System.Drawing.Point anchor)
+    {
+        if (_tray is null || _disposed) return;
+        try
+        {
+            _menu?.Hide();
+            if (_activity is not { } activity)
+            {
+                activity = new TrayActivityWindow(_history);
+                _activity = activity;
+                activity.OpenRequested += () => OpenRequested?.Invoke();
+                activity.AddRequested += () => NavigationRequested?.Invoke(TrayNavigationTarget.Add);
+                activity.BulkRequested += running => _ = RunBulkAsync(running);
+                activity.DismissRequested += () => ui.TryEnqueue(() => { if (_activity == activity) HideActivity(); });
+                _activityObservation = observations.Observe(new(TorrentObservationKind.Collection),
+                    (snapshot, ct) => OnActivityChanged(activity, snapshot, ct));
+            }
+            UpdateActivitySpeeds();
+            activity.SetBusy(_bulkBusy);
+            activity.ShowAt(anchor, themeService.ActualTheme);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[Tray] Activity window failed");
+            HideActivity();
+            OpenRequested?.Invoke();
+        }
+    }
+
+    private async Task OnActivityChanged(TrayActivityWindow activity, TorrentObservationSnapshot snapshot, CancellationToken ct)
+    {
+        try
+        {
+            var items = await bulkCommands.GetAllAsync(ct).ConfigureAwait(false);
+            await ui.EnqueueAsync(() =>
+            {
+                if (_activity == activity) activity.UpdateActivity(_activityState.Update(items, snapshot));
+            }, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "[Tray] Activity collection failed");
+            await ui.EnqueueAsync(() =>
+            {
+                if (_activity == activity) activity.UpdateActivity(new([], null, false, false, "Не удалось обновить список"));
+            }, ct).ConfigureAwait(false);
+        }
+    }
+
+    private void HideActivity()
+    {
+        var activity = _activity;
+        _activity = null;
+        _activityObservation?.Dispose();
+        _activityObservation = null;
+        try { activity?.Dispose(); }
+        catch (Exception ex) { logger.LogWarning(ex, "[Tray] Activity window cleanup failed"); }
     }
 
     private void ShowMenuSafely(System.Drawing.Point position)
@@ -122,8 +271,11 @@ public sealed partial class TrayService(IUiDispatcher ui, ITorrentObservations o
         if (_tray is null || _disposed) return;
         try
         {
+            HideActivity();
             _menu ??= new FluentTrayMenu(() => OpenRequested?.Invoke(),
-                () => _ = RunBulkAsync(false), () => _ = RunBulkAsync(true), () => _ = ExitSafelyAsync(), OnMenuFailed);
+                () => NavigationRequested?.Invoke(TrayNavigationTarget.Add), () => _ = RunBulkAsync(false),
+                () => _ = RunBulkAsync(true), () => NavigationRequested?.Invoke(TrayNavigationTarget.Settings),
+                () => _ = ExitSafelyAsync(), OnMenuFailed);
             _menu.Show(position, themeService.ActualTheme, SpeedText(), _bulkBusy);
         }
         catch (Exception ex) { OnMenuFailed(ex); }
@@ -141,18 +293,26 @@ public sealed partial class TrayService(IUiDispatcher ui, ITorrentObservations o
     {
         if (_bulkBusy || _disposed) return;
         _bulkBusy = true;
+        RefreshBulkControls();
+        var ct = _stopping.Token;
         try
         {
-            var result = await bulkCommands.SetAllAsync(running, _stopping.Token);
-            if (result.Failed.Count > 0) BulkFailed?.Invoke(result.Failed.Count);
+            var result = await bulkCommands.SetAllAsync(running, ct);
+            if (!ct.IsCancellationRequested && result.Failed.Count > 0) BulkFailed?.Invoke(result.Failed.Count);
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
             logger.LogError(ex, "[Tray] Bulk command failed");
-            BulkFailed?.Invoke(-1);
+            if (!ct.IsCancellationRequested) BulkFailed?.Invoke(-1);
         }
-        finally { _bulkBusy = false; logger.LogInformation("[Tray] Bulk command finished"); }
+        finally { _bulkBusy = false; RefreshBulkControls(); logger.LogInformation("[Tray] Bulk command finished"); }
+    }
+
+    private void RefreshBulkControls()
+    {
+        _menu?.Update(SpeedText(), _bulkBusy);
+        _activity?.SetBusy(_bulkBusy);
     }
 
     private async Task ExitSafelyAsync()
@@ -166,6 +326,10 @@ public sealed partial class TrayService(IUiDispatcher ui, ITorrentObservations o
         _disposed = true;
         _stopping.Cancel();
         Hide();
+        if (_clickTimer is not null) _clickTimer.Tick -= OnClickTimer;
         _stopping.Dispose();
     }
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDoubleClickTime();
 }

@@ -2,6 +2,8 @@
 
 namespace NiTorrent.Presentation.Features.Torrents.Tree;
 
+using NiTorrent.Domain.Torrents;
+
 public sealed partial class FolderModel : ObservableObject
 {
     public string Name { get; }
@@ -12,6 +14,7 @@ public sealed partial class FolderModel : ObservableObject
     public long SelectedSize { get; internal set; }
     public int TotalFileCount { get; internal set; }
     public int SelectedFileCount { get; internal set; }
+    public TorrentFilePriority? Priority { get; internal set; }
 
     /// <summary>
     /// Tri-state selection of the whole subtree:

@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -30,7 +30,7 @@ internal sealed class MemorySettings : ISettingsRepository
     private AppSettings _settings;
     public MemorySettings(AppSettings? initial = null) => _settings = initial ?? new();
     public Task<AppSettings> GetAsync(CancellationToken ct) => Task.FromResult(_settings);
-    public Task SaveAsync(AppSettings settings, CancellationToken ct) { _settings = settings; return Task.CompletedTask; }
+    public Task SaveAsync(AppSettings settings, CancellationToken ct, bool allowDeferredWrite = true) { _settings = settings; return Task.CompletedTask; }
     public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
 }
 

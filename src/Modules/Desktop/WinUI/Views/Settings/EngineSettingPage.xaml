@@ -1,0 +1,48 @@
+<Page x:Class="NiTorrent.App.Views.EngineSettingPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:dev="using:DevWinUI" Background="{ThemeResource WorkspaceBody}">
+    <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid Padding="24,20,24,24">
+            <StackPanel MaxWidth="992">
+                <StackPanel Orientation="Horizontal" Spacing="22" Height="36">
+                    <FontIcon Glyph="&#xE964;" FontSize="28" Foreground="{ThemeResource TransferDown}" />
+                    <TextBlock Text="Выбор движка при следующем запуске" FontSize="18" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <StackPanel Spacing="5" Margin="0,30,0,0">
+                    <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="Сейчас работает">
+                        <Border Width="290" MinHeight="32" CornerRadius="4" Background="{ThemeResource ControlFillColorDefaultBrush}">
+                            <TextBlock Text="{x:Bind ActiveEngineName}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </dev:SettingsCard>
+                    <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="При следующем запуске">
+                        <ComboBox x:Name="EngineProfileSelector" Width="290" SelectionChanged="OnEngineProfileChanged"
+                                  AutomationProperties.Name="Торрент-движок при следующем запуске">
+                            <ComboBoxItem Content="MonoTorrent" />
+                            <ComboBoxItem x:Name="LibtorrentChoice" Content="libtorrent Rasterbar" />
+                        </ComboBox>
+                    </dev:SettingsCard>
+                    <dev:SettingsCard Style="{StaticResource WorkspaceSettingCard}" Header="Настроить ограничения">
+                        <Button x:Name="ProfilesButton" AutomationProperties.Name="Профили движков" Width="290" Click="OpenProfiles_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="Профили движков" />
+                                <FontIcon Glyph="&#xE76C;" FontSize="12" />
+                            </StackPanel>
+                        </Button>
+                    </dev:SettingsCard>
+                </StackPanel>
+                <InfoBar x:Name="SaveError" Margin="0,12,0,0" IsClosable="False" Severity="Error"
+                         Title="Не удалось сохранить выбор движка" />
+                <Grid Margin="0,30,0,0" ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                    <TextBlock x:Name="EngineSwitchMessage" VerticalAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
+                        <Button x:Name="DiscardButton" Content="Отмена" Style="{StaticResource WorkspaceSettingCancel}" Click="Discard_Click" />
+                        <Button x:Name="SaveButton" Content="Сохранить" Style="{StaticResource WorkspaceSettingSave}" Click="Save_Click" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

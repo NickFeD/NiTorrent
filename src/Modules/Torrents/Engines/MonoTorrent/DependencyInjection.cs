@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NiTorrent.Application.Settings;
 using NiTorrent.Application.Torrents.Abstract;
 using NiTorrent.Infrastructure.Settings;
@@ -17,6 +18,12 @@ public static class MonoTorrentRegistration
         services.AddSingleton<ITorrentMetadataProvider, TorrentMetadataProvider>();
         services.AddSingleton<IEngineSettingsService, EngineSettingsService>();
         services.AddSingleton<TorrentEngineCoordinator>();
+        return services.AddTorrentPayloadMetadataReader();
+    }
+
+    public static IServiceCollection AddTorrentPayloadMetadataReader(this IServiceCollection services)
+    {
+        services.TryAddSingleton<ITorrentPayloadMetadataReader, MonoTorrentPayloadMetadataReader>();
         return services;
     }
 }

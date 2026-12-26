@@ -10,6 +10,20 @@ namespace NiTorrent.Lifecycle.Tests;
 public sealed class TorrentTrackersPresentationTests
 {
     [Fact]
+    public void MissingFeatureExplainsUnsupportedWithoutBecomingBusy()
+    {
+        var vm = new TorrentTrackersViewModel(new NoFeatures(), new QueuedUi(), new());
+        vm.SetTarget(Guid.NewGuid(), true);
+        vm.Activate();
+        Assert.False(vm.IsBusy);
+        Assert.Empty(vm.Trackers);
+        Assert.Contains("не поддерживаются", vm.Message);
+        vm.Deactivate();
+    }
+
+    private sealed class NoFeatures : IEngineFeatures { }
+
+    [Fact]
     public async Task TrackerTabTorrentAndTrayTransitionsReleaseLeasesAndRejectLateReplies()
     {
         var source = new Observations();
@@ -23,7 +37,7 @@ public sealed class TorrentTrackersPresentationTests
         Assert.Empty(source.Leases);
         vm.SetTarget(firstId, true);
         var first = Assert.Single(source.Leases);
-        Assert.Equal(new(TorrentObservationKind.Trackers, firstId), first.Request);
+        Assert.Equal(firstId, first.TorrentId);
         await first.Send(Snapshot(firstId, "first"));
         vm.SetTarget(secondId, true);
         Assert.True(first.Disposed);
@@ -31,6 +45,9 @@ public sealed class TorrentTrackersPresentationTests
         Assert.Empty(vm.Trackers);
         var second = source.Leases.Last();
         await second.Send(Snapshot(secondId, "second"));
+        ui.Drain();
+        Assert.Equal("second", Assert.Single(vm.Trackers).Key);
+        await second.Send(Snapshot(firstId, "wrong-torrent"));
         ui.Drain();
         Assert.Equal("second", Assert.Single(vm.Trackers).Key);
         vm.SetTarget(secondId, false);
@@ -69,7 +86,7 @@ public sealed class TorrentTrackersPresentationTests
         Assert.Same(row, Assert.Single(vm.Trackers));
         Assert.Same(row, vm.SelectedTracker);
         Assert.Equal("Работает", row.Status);
-        await lease.Send(new(new Dictionary<Guid, TorrentRuntimeStatus>(), 0, 0, TorrentConnectionState.Disconnected));
+        await lease.Send(new(id, [], TorrentConnectionState.Disconnected));
         ui.Drain();
         Assert.Same(row, Assert.Single(vm.Trackers));
         Assert.Contains("последние", vm.Message);
@@ -78,7 +95,7 @@ public sealed class TorrentTrackersPresentationTests
         Assert.Empty(vm.Trackers);
         Assert.Null(vm.SelectedTracker);
         Assert.Equal("Трекеры не указаны", vm.Message);
-        await lease.Send(new(new Dictionary<Guid, TorrentRuntimeStatus>(), 0, 0, TorrentConnectionState.Unsupported, "Движок не предоставляет трекеры"));
+        await lease.Send(new(id, [], TorrentConnectionState.Unsupported, "Движок не предоставляет трекеры"));
         ui.Drain();
         Assert.Equal("Движок не предоставляет трекеры", vm.Message);
         Assert.False(vm.IsBusy);
@@ -107,9 +124,8 @@ public sealed class TorrentTrackersPresentationTests
         Assert.Equal("Трекер недоступен", row.Message);
     }
 
-    private static TorrentObservationSnapshot Snapshot(Guid id, string? key = null, TorrentTrackerStatus status = TorrentTrackerStatus.Working) =>
-        new(new Dictionary<Guid, TorrentRuntimeStatus>(), 0, 0, TorrentConnectionState.Connected)
-        { Trackers = new(id, key is null ? [] : [new(key, "http://localhost/announce", 1, status, null, null, null, null)], TorrentConnectionState.Connected) };
+    private static TorrentTrackersSnapshot Snapshot(Guid id, string? key = null, TorrentTrackerStatus status = TorrentTrackerStatus.Working) =>
+        new(id, key is null ? [] : [new(key, "http://localhost/announce", 1, status, null, null, null, null)], TorrentConnectionState.Connected);
     private sealed class QueuedUi : IUiDispatcher
     {
         private readonly Queue<Action> _pending = new();
@@ -117,21 +133,23 @@ public sealed class TorrentTrackersPresentationTests
         public Task EnqueueAsync(Action action, CancellationToken ct = default) { _pending.Enqueue(action); return Task.CompletedTask; }
         public void Drain() { while (_pending.TryDequeue(out var action)) action(); }
     }
-    private sealed class Observations : ITorrentObservations
+    private sealed class Observations : IEngineFeatures, ITorrentObservationFeature<TorrentTrackersSnapshot>
     {
+        public ITorrentObservationFeature<TorrentTrackersSnapshot>? Trackers => this;
+        public EngineFeatureInfo Info { get; } = new("test.trackers", "Test feature");
         public List<Lease> Leases { get; } = [];
-        public IDisposable Observe(TorrentObservationRequest request, Func<TorrentObservationSnapshot, CancellationToken, Task> observer)
+        public IDisposable Observe(Guid torrentId, Func<TorrentTrackersSnapshot, CancellationToken, Task> observer)
         {
-            var lease = new Lease(request, observer);
+            var lease = new Lease(torrentId, observer);
             Leases.Add(lease);
             return lease;
         }
     }
-    private sealed class Lease(TorrentObservationRequest request, Func<TorrentObservationSnapshot, CancellationToken, Task> observer) : IDisposable
+    private sealed class Lease(Guid torrentId, Func<TorrentTrackersSnapshot, CancellationToken, Task> observer) : IDisposable
     {
-        public TorrentObservationRequest Request { get; } = request;
+        public Guid TorrentId { get; } = torrentId;
         public bool Disposed { get; private set; }
-        public Task Send(TorrentObservationSnapshot snapshot) => observer(snapshot, default);
+        public Task Send(TorrentTrackersSnapshot snapshot) => observer(snapshot, default);
         public void Dispose() => Disposed = true;
     }
 }

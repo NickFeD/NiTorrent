@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NiTorrent.Application.Abstractions;
 
@@ -42,14 +42,36 @@ public partial class ThemeSettingsViewModel : ObservableObject
         _themeSettingsService = themeSettingsService;
     }
 
-    partial void OnSelectedThemeChanged(string value) => MarkDirty();
+    private string _originalTheme = "Default", _originalBackdrop = "Acrylic";
 
-    partial void OnSelectedBackdropChanged(string value) => MarkDirty();
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanApply))]
+    public partial bool CanEdit { get; private set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError))]
+    public partial string ErrorMessage { get; private set; } = "";
+    public bool HasError => ErrorMessage.Length > 0;
+    public bool CanApply => CanEdit && HasUnsavedChanges;
+    public int ThemeIndex
+    {
+        get => Array.IndexOf(ThemeOptions, SelectedTheme);
+        set { if (CanEdit && (uint)value < ThemeOptions.Length) SelectedTheme = ThemeOptions[value]; }
+    }
+    public int BackdropIndex
+    {
+        get => Array.IndexOf(BackdropOptions, SelectedBackdrop);
+        set { if (CanEdit && (uint)value < BackdropOptions.Length) SelectedBackdrop = BackdropOptions[value]; }
+    }
+
+    partial void OnSelectedThemeChanged(string value) { OnPropertyChanged(nameof(ThemeIndex)); MarkDirty(); }
+    partial void OnSelectedBackdropChanged(string value) { OnPropertyChanged(nameof(BackdropIndex)); MarkDirty(); }
+    partial void OnHasUnsavedChangesChanged(bool value) => OnPropertyChanged(nameof(CanApply));
 
     private void MarkDirty()
     {
-        if (!_isLoading)
-            HasUnsavedChanges = true;
+        if (_isLoading) return;
+        HasUnsavedChanges = SelectedTheme != _originalTheme || SelectedBackdrop != _originalBackdrop;
+        ErrorMessage = "";
     }
 
     public async Task EnsureLoadedAsync(CancellationToken ct = default)
@@ -57,40 +79,49 @@ public partial class ThemeSettingsViewModel : ObservableObject
         if (_initialized)
             return;
 
-        await ReloadAsync(ct).ConfigureAwait(false);
-        _initialized = true;
+        try
+        {
+            var settings = await _themeSettingsService.LoadAsync(ct);
+            _originalTheme = Normalize(settings.ElementTheme, AllowedThemes, "Default");
+            _originalBackdrop = Normalize(settings.BackdropType, AllowedBackdrops, "Acrylic");
+            Reload();
+            _initialized = CanEdit = true;
+        }
+        catch (Exception ex) { ErrorMessage = $"Не удалось загрузить оформление. {ex.Message}"; }
     }
 
     [RelayCommand]
-    private Task ReloadAsync()
-        => ReloadAsync(CancellationToken.None);
-
-    private async Task ReloadAsync(CancellationToken ct)
+    private void Reload()
     {
-        var settings = await _themeSettingsService.LoadAsync(ct).ConfigureAwait(false);
-
         _isLoading = true;
         try
         {
-            SelectedTheme = Normalize(settings.ElementTheme, AllowedThemes, "Default");
-            SelectedBackdrop = Normalize(settings.BackdropType, AllowedBackdrops, "Acrylic");
+            SelectedTheme = _originalTheme;
+            SelectedBackdrop = _originalBackdrop;
             HasUnsavedChanges = false;
+            ErrorMessage = "";
         }
-        finally
-        {
-            _isLoading = false;
-        }
+        finally { _isLoading = false; }
     }
 
     [RelayCommand]
     private async Task SaveAsync()
     {
-        var draft = new ThemeSettingsDraft(
-            Normalize(SelectedTheme, AllowedThemes, "Default"),
-            Normalize(SelectedBackdrop, AllowedBackdrops, "Acrylic"));
-
-        await _themeSettingsService.SaveAndApplyAsync(draft).ConfigureAwait(false);
-        HasUnsavedChanges = false;
+        if (!CanApply) return;
+        CanEdit = false;
+        try
+        {
+            var draft = new ThemeSettingsDraft(
+                Normalize(SelectedTheme, AllowedThemes, "Default"),
+                Normalize(SelectedBackdrop, AllowedBackdrops, "Acrylic"));
+            await _themeSettingsService.SaveAndApplyAsync(draft);
+            _originalTheme = draft.ElementTheme;
+            _originalBackdrop = draft.BackdropType;
+            HasUnsavedChanges = false;
+            ErrorMessage = "";
+        }
+        catch (Exception ex) { ErrorMessage = $"Не удалось сохранить оформление. {ex.Message}"; }
+        finally { CanEdit = true; }
     }
 
     private static string Normalize(string? value, HashSet<string> allowed, string fallback)

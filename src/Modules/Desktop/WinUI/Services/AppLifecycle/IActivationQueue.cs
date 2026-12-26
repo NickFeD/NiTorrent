@@ -6,7 +6,7 @@ public interface IActivationQueue
 {
     void Enqueue(AppActivationArguments activationArgs);
 
-    void StopAccepting();
+    void StartProcessing();
 
-    Task DrainAsync(CancellationToken cancellationToken);
+    Task StopAsync(CancellationToken cancellationToken);
 }

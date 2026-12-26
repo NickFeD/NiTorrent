@@ -1,448 +1,417 @@
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
-using NiTorrent.Presentation.Features.Torrents;
+using Microsoft.UI.Xaml.Media;
+using NiTorrent.App.Services.AppLifecycle;
+using NiTorrent.Application.Abstractions;
 using NiTorrent.Presentation;
-
-// To learn more about WinUI, the WinUI project structure,
-// and more about our project templates, see: http://aka.ms/winui-project-info.
+using NiTorrent.Presentation.Features.Torrents;
+using NiTorrent.Torrents.Contracts;
+using System.Globalization;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.System;
 
 namespace NiTorrent.App.Views.Torrents;
 
-/// <summary>
-/// An empty window that can be used on its own or navigated to within a Frame.
-/// </summary>
 public sealed partial class TorrentPage : Page
 {
-    private const double MediumLayoutWidth = 1280;
-    private const double NarrowLayoutWidth = 980;
-    private const double CompactSummaryWidth = 1120;
-    private const double SingleColumnSummaryWidth = 680;
-    private const double CompactHeaderWidth = 1180;
-    private const double CompactTableWidth = 820;
-    private const double HideTableHeaderWidth = 640;
-    private const double WideDetailsWidth = 380;
-    private const double DetailsMinWidth = 320;
-    private const double WideListMinWidth = 560;
-    private const double MediumListMinWidth = 460;
-    private const double NarrowListMinWidth = 320;
-
-    private TorrentPageLayoutMode _layoutMode = TorrentPageLayoutMode.Unset;
-    private TorrentSummaryLayoutMode _summaryLayoutMode = TorrentSummaryLayoutMode.Unset;
-    private bool _isHeaderCompact;
-    private bool _isTableCompact;
-
-    public TorrentViewModel ViewModel { get; }
+    public TorrentViewModel ViewModel { get; } = DesktopServices.GetService<TorrentViewModel>();
+    private readonly WorkspaceState _state = new();
+    private readonly DesktopObservationLifetime _visibility = DesktopServices.GetService<DesktopObservationLifetime>();
     private readonly TorrentPageObservation _observation;
+    private readonly string _widthPath = DesktopServices.GetService<IAppStorageService>().GetLocalPath("workspace-width.txt");
+    private bool _docked, _restoring, _busy;
+    private readonly TablePresenter<TorrentItemViewModel> _table;
+    private TorrentItemViewModel[] _selection = [];
 
     public TorrentPage()
     {
-        ViewModel = DesktopServices.GetService<TorrentViewModel>();
-        _observation = new(ViewModel, DesktopServices.GetService<DesktopObservationLifetime>());
+        _observation = new(ViewModel, _visibility);
+        try
+        {
+            if (File.Exists(_widthPath) && double.TryParse(File.ReadAllText(_widthPath), CultureInfo.InvariantCulture, out var width))
+                _state.RestoreWidth(width);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         InitializeComponent();
+        // Thumb captures the pointer. Its own position changes as the panel moves.
+        Splitter.AddHandler(PointerPressedEvent, new PointerEventHandler(BeginResize), true);
+        Splitter.AddHandler(PointerMovedEvent, new PointerEventHandler(ContinueResize), true);
         Loaded += OnLoaded;
-        Unloaded += OnUnloaded;
+        Unloaded += (_, _) => { _visibility.VisibilityChanged -= UpdateGraph; _observation.Dispose(); };
+        _table = new(TableHead, TorrentList, ViewModel.Torrents, ordered =>
+        {
+            if (ordered is null) TorrentList.ItemsSource = ViewModel.Torrents;
+            else TorrentList.ItemsSource = ordered;
+        }, new(1,
+            new("Выбор", 52, 52, null),
+            new("Имя", 260, 140, item => item.Name),
+            new("Размер", 94, 68, item => item.SizeBytes, true),
+            new("Состояние", 134, 90, item => item.StateText),
+            new("Загрузка", 112, 78, item => item.State.DownloadSpeed, true),
+            new("Отдача", 104, 76, item => item.State.UploadSpeed, true),
+            new("Прогресс", 114, 82, item => item.Progress)), 790);
+        ViewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(TorrentViewModel.TotalTorrentCount)) return;
+            _table.RefreshOrder();
+            if (!_restoring && !_selection.SequenceEqual(Selected)) RefreshSelection();
+            else UpdateButtons();
+        };
     }
 
-    protected override void OnNavigatedTo(NavigationEventArgs e)
-    {
-        base.OnNavigatedTo(e);
-        //_ = ViewModel.TorrentLoading(CancellationToken.None);
-    }
+    private void RowLoaded(object sender, RoutedEventArgs args) => _table.Attach((Grid)sender);
+    private void RowUnloaded(object sender, RoutedEventArgs args) => _table.Detach((Grid)sender);
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
-        //ViewModel.TorrentUnloaded();
+        _state.ScrollOffset = FindScroll(TorrentList)?.VerticalOffset ?? 0;
+        _restoring = true;
         base.OnNavigatedFrom(e);
     }
 
+    private static ScrollViewer? FindScroll(DependencyObject element) =>
+        TablePresenter<TorrentItemViewModel>.FindScroll(element);
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _visibility.VisibilityChanged += UpdateGraph;
         await _observation.ActivateAsync();
-    }
-    private void OnUnloaded(object sender, RoutedEventArgs e)
-    {
-        _observation.Dispose();
-    }
-
-    private void AddMagnet_Click(object sender, RoutedEventArgs e)
-    {
-        MagnetInput.Text = "";
-        MagnetTip.IsOpen = true;
-    }
-
-    private void CancelMagnet_Click(object sender, RoutedEventArgs e)
-    {
-        MagnetTip.IsOpen = false;
-    }
-
-    private async void ConfirmMagnet_Click(object sender, RoutedEventArgs e)
-    {
-        var magnet = MagnetInput.Text;
-
-        if (!string.IsNullOrWhiteSpace(magnet))
+        if (!IsLoaded) return;
+        if (_restoring)
         {
-            await ViewModel.AddMagnet(magnet, CancellationToken.None);
+            TorrentList.SelectedItems.Clear();
+            foreach (var item in ViewModel.Torrents.Where(t => _state.SelectedIds.Contains(t.Id)))
+                TorrentList.SelectedItems.Add(item);
+            _restoring = false;
+            DispatcherQueue.TryEnqueue(() => FindScroll(TorrentList)?.ChangeView(null, _state.ScrollOffset, null, true));
         }
-
-        MagnetTip.IsOpen = false;
+        RefreshSelection();
     }
 
-    private void ListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private TorrentItemViewModel[] Selected => TorrentList.SelectedItems.Cast<TorrentItemViewModel>().ToArray();
+    private void SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        ViewModel.RefreshCommands();
+        if (!_restoring && _table?.Reordering != true) RefreshSelection();
     }
 
-    private void TorrentList_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    private void RefreshSelection()
     {
-        if (ViewModel.SelectedTorrent is null)
-            return;
-
-        Frame?.Navigate(typeof(TorrentDetailsPage), ViewModel.SelectedTorrent.Id.ToString());
-    }
-
-    private void TorrentCard_DetailsRequested(object? sender, TorrentItemViewModel torrent)
-    {
-        Frame?.Navigate(typeof(TorrentDetailsPage), torrent.Id.ToString());
-    }
-
-    private void TorrentDetailsSplitter_DragDelta(object sender, DragDeltaEventArgs e)
-    {
-        if (TorrentDetailsPanel.Visibility != Visibility.Visible)
-            return;
-
-        var totalResizableWidth = MainContentColumn.ActualWidth + TorrentDetailsColumn.ActualWidth;
-        var maxDetailsWidth = Math.Max(TorrentDetailsColumn.MinWidth, totalResizableWidth - MainContentColumn.MinWidth);
-        var requestedDetailsWidth = TorrentDetailsColumn.ActualWidth - e.HorizontalChange;
-        var detailsWidth = Math.Clamp(requestedDetailsWidth, TorrentDetailsColumn.MinWidth, maxDetailsWidth);
-
-        TorrentDetailsColumn.Width = new GridLength(detailsWidth);
-        MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
-    }
-
-    private void TorrentSummarySplitter_DragDelta(object sender, DragDeltaEventArgs e)
-    {
-        var requestedSummaryHeight = TorrentSummaryRow.ActualHeight + e.VerticalChange;
-        var summaryHeight = Math.Clamp(requestedSummaryHeight, TorrentSummaryRow.MinHeight, TorrentSummaryRow.MaxHeight);
-
-        TorrentSummaryRow.Height = new GridLength(summaryHeight);
-    }
-
-    private void LayoutRoot_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        ApplyAdaptiveLayout(e.NewSize.Width);
-    }
-
-    private void ApplyAdaptiveLayout(double width)
-    {
-        var mode = width < NarrowLayoutWidth
-            ? TorrentPageLayoutMode.Narrow
-            : width < MediumLayoutWidth
-                ? TorrentPageLayoutMode.Medium
-                : TorrentPageLayoutMode.Wide;
-
-        if (_layoutMode != mode)
+        var selection = Selected;
+        foreach (var t in _selection)
         {
-            ApplyMainLayoutMode(mode);
-            _layoutMode = mode;
+            t.StartCommand.CanExecuteChanged -= CommandsChanged;
+            t.PauseCommand.CanExecuteChanged -= CommandsChanged;
         }
-
-        ApplyHeaderLayout(width < CompactHeaderWidth);
-        ApplyTableLayout(width < CompactTableWidth, width < HideTableHeaderWidth);
+        _selection = selection;
+        foreach (var t in selection)
+        {
+            t.StartCommand.CanExecuteChanged += CommandsChanged;
+            t.PauseCommand.CanExecuteChanged += CommandsChanged;
+        }
+        _state.SelectedIds.Clear();
+        foreach (var t in selection) _state.SelectedIds.Add(t.Id);
+        foreach (var t in ViewModel.Torrents) t.IsMarked = _state.SelectedIds.Contains(t.Id);
+        ViewModel.SelectedTorrent = selection.Length == 1 ? selection[0] : null;
+        CountLabel.Text = selection.Length > 1 ? $"Выбрано {selection.Length}" : "";
+        PanelTitle.Text = ViewModel.SelectedTorrent?.Name ?? CountLabel.Text;
+        GroupPanel.ItemsSource = selection.Length > 1 ? selection : null;
+        GroupPanel.Visibility = selection.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        SinglePanel.Visibility = MoreButton.Visibility = selection.Length == 1 ? Visibility.Visible : Visibility.Collapsed;
+        Chart.SetHistory(ViewModel.SelectedTorrent?.History);
+        UpdateButtons();
+        ApplyLayout();
     }
 
-    private void ApplyMainLayoutMode(TorrentPageLayoutMode mode)
+    private void CommandsChanged(object? sender, EventArgs args) => UpdateButtons();
+
+    private void UpdateButtons()
     {
-        switch (mode)
+        var items = Selected;
+        StartButton.IsEnabled = !_busy && items.Any(t => t.StartCommand.CanExecute(null));
+        PauseButton.IsEnabled = !_busy && items.Any(t => t.PauseCommand.CanExecute(null));
+        FolderButton.IsEnabled = items.Length == 1 && items[0].OpenFolderCommand.CanExecute(null);
+        DetailsButton.IsEnabled = items.Length > 0;
+        MoreItem.IsEnabled = items.Length == 1;
+        RemoveItem.IsEnabled = !_busy && items.Length > 0;
+        RetryItem.IsEnabled = items.Any(t => t.CanRetry);
+    }
+
+    private void Mark_Click(object sender, RoutedEventArgs args)
+    {
+        if (sender is not CheckBox { DataContext: TorrentItemViewModel item } box) return;
+        if (box.IsChecked == true && !TorrentList.SelectedItems.Contains(item)) TorrentList.SelectedItems.Add(item);
+        else if (box.IsChecked != true) TorrentList.SelectedItems.Remove(item);
+    }
+
+    private void UpdateGraph(bool visible) => Chart.SetActive(visible && !_state.PanelClosed && _state.SelectedIds.Count == 1);
+
+    private void LayoutChanged(object sender, SizeChangedEventArgs args) => ApplyLayout();
+    private void ApplyLayout()
+    {
+        if (Side is null || Body.ActualWidth <= 0) return;
+        LayoutRoot.Padding = ActualWidth < 900 ? new Thickness(10,0,10,10) : new Thickness(14,0,14,14);
+        _docked = ActualWidth >= 1200;
+        bool visible = !_state.PanelClosed && _state.SelectedIds.Count > 0;
+        Side.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        UpdateGraph(_visibility.IsVisible);
+        Side.Width = WorkspaceState.Limit(Body.ActualWidth - 4, _docked, _state.PreferredWidth) + 12;
+        ListArea.Margin = new Thickness(0, 0, visible && _docked ? Side.Width + 4 : 0, 0);
+        ActionHost.Margin = new Thickness(0, 0, visible && !_docked ? Side.Width + 4 : 0, 0);
+        double available = Body.ActualWidth - ListArea.Margin.Right - ActionHost.Margin.Right;
+        ActionsBar.DefaultLabelPosition = available < 540 ? CommandBarDefaultLabelPosition.Collapsed : CommandBarDefaultLabelPosition.Right;
+    }
+
+    private void ResizePanel(double delta)
+    {
+        _state.Resize(Body.ActualWidth - 4, _docked, delta);
+        ApplyLayout();
+    }
+
+    private uint? _dragPointer;
+    private double _dragStart, _startWidth;
+    private void BeginResize(object sender, PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(Body);
+        if (!point.Properties.IsLeftButtonPressed || _dragPointer is not null) return;
+        _dragPointer = point.PointerId;
+        _dragStart = point.Position.X;
+        _startWidth = Side.ActualWidth - 12;
+    }
+
+    private void ContinueResize(object sender, PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(Body);
+        if (_dragPointer != point.PointerId || !point.Properties.IsLeftButtonPressed) return;
+        _state.RestoreWidth(WorkspaceState.Limit(Body.ActualWidth - 4, _docked, _startWidth + _dragStart - point.Position.X));
+        ApplyLayout();
+    }
+
+    private void Splitter_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _dragPointer = null;
+        SaveWidth();
+    }
+    private void Splitter_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
+        e.Handled = true;
+        ResizePanel(e.Key == VirtualKey.Left ? -8 : 8);
+        SaveWidth();
+    }
+
+    private void SaveWidth()
+    {
+        try
         {
-            case TorrentPageLayoutMode.Narrow:
-                MainContentColumn.MinWidth = NarrowListMinWidth;
-                MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
-                TorrentDetailsOuterRow.Height = new GridLength(0);
-                TorrentContentGrid.ColumnSpacing = 0;
-                TorrentContentGrid.RowSpacing = 0;
-                TorrentListRow.Height = new GridLength(1, GridUnitType.Star);
-                TorrentListColumn.MinWidth = NarrowListMinWidth;
-                TorrentListColumn.Width = new GridLength(1, GridUnitType.Star);
-                TorrentDetailsSplitterColumn.Width = new GridLength(0);
-                TorrentDetailsColumn.MinWidth = 0;
-                TorrentDetailsColumn.Width = new GridLength(0);
-                Grid.SetRow(TorrentListPanel, 0);
-                Grid.SetColumn(TorrentListPanel, 0);
-                Grid.SetColumnSpan(TorrentListPanel, 1);
-                Grid.SetRow(TorrentDetailsSplitter, 4);
-                Grid.SetRowSpan(TorrentDetailsSplitter, 1);
-                Grid.SetColumn(TorrentDetailsSplitter, 0);
-                Grid.SetRow(TorrentDetailsPanel, 4);
-                Grid.SetRowSpan(TorrentDetailsPanel, 1);
-                Grid.SetColumn(TorrentDetailsPanel, 0);
-                Grid.SetColumnSpan(TorrentDetailsPanel, 1);
-                TorrentDetailsPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
-                TorrentDetailsSplitter.Visibility = Visibility.Collapsed;
-                TorrentDetailsPanel.Visibility = Visibility.Collapsed;
-                TorrentListPanel.Margin = new Thickness(0);
-                break;
-
-            case TorrentPageLayoutMode.Medium:
-                MainContentColumn.MinWidth = MediumListMinWidth;
-                MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
-                TorrentDetailsOuterRow.Height = new GridLength(0);
-                TorrentContentGrid.ColumnSpacing = 0;
-                TorrentContentGrid.RowSpacing = 0;
-                TorrentListRow.Height = new GridLength(1, GridUnitType.Star);
-                TorrentListColumn.MinWidth = MediumListMinWidth;
-                TorrentListColumn.Width = new GridLength(1, GridUnitType.Star);
-                TorrentDetailsSplitterColumn.Width = new GridLength(0);
-                TorrentDetailsColumn.MinWidth = 0;
-                TorrentDetailsColumn.Width = new GridLength(0);
-                Grid.SetRow(TorrentListPanel, 0);
-                Grid.SetColumn(TorrentListPanel, 0);
-                Grid.SetColumnSpan(TorrentListPanel, 1);
-                Grid.SetRow(TorrentDetailsSplitter, 4);
-                Grid.SetRowSpan(TorrentDetailsSplitter, 1);
-                Grid.SetColumn(TorrentDetailsSplitter, 0);
-                Grid.SetRow(TorrentDetailsPanel, 4);
-                Grid.SetRowSpan(TorrentDetailsPanel, 1);
-                Grid.SetColumn(TorrentDetailsPanel, 0);
-                Grid.SetColumnSpan(TorrentDetailsPanel, 1);
-                TorrentDetailsPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
-                TorrentDetailsSplitter.Visibility = Visibility.Collapsed;
-                TorrentDetailsPanel.Visibility = Visibility.Collapsed;
-                TorrentListPanel.Margin = new Thickness(0);
-                break;
-
-            case TorrentPageLayoutMode.Wide:
-                MainContentColumn.MinWidth = WideListMinWidth;
-                MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
-                TorrentDetailsOuterRow.Height = new GridLength(0);
-                TorrentContentGrid.ColumnSpacing = 0;
-                TorrentContentGrid.RowSpacing = 0;
-                TorrentListRow.Height = new GridLength(1, GridUnitType.Star);
-                TorrentListColumn.MinWidth = WideListMinWidth;
-                TorrentListColumn.Width = new GridLength(1, GridUnitType.Star);
-                TorrentDetailsSplitterColumn.Width = new GridLength(10);
-                TorrentDetailsColumn.MinWidth = DetailsMinWidth;
-                TorrentDetailsColumn.Width = new GridLength(WideDetailsWidth);
-                Grid.SetRow(TorrentListPanel, 0);
-                Grid.SetColumn(TorrentListPanel, 0);
-                Grid.SetColumnSpan(TorrentListPanel, 1);
-                Grid.SetRow(TorrentDetailsSplitter, 0);
-                Grid.SetRowSpan(TorrentDetailsSplitter, 4);
-                Grid.SetColumn(TorrentDetailsSplitter, 1);
-                Grid.SetRow(TorrentDetailsPanel, 0);
-                Grid.SetRowSpan(TorrentDetailsPanel, 4);
-                Grid.SetColumn(TorrentDetailsPanel, 2);
-                Grid.SetColumnSpan(TorrentDetailsPanel, 1);
-                TorrentDetailsPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
-                TorrentDetailsSplitter.Visibility = Visibility.Visible;
-                TorrentDetailsPanel.Visibility = Visibility.Visible;
-                TorrentListPanel.Margin = new Thickness(0);
-                break;
+            File.WriteAllText(_widthPath, _state.PreferredWidth.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ViewModel.StatusText = "Не удалось сохранить ширину панели";
         }
     }
 
-    private void ApplySummaryLayout(TorrentSummaryLayoutMode mode)
-    {
-        if (_summaryLayoutMode == mode)
-            return;
-
-        _summaryLayoutMode = mode;
-
-        if (mode == TorrentSummaryLayoutMode.SingleColumn)
-        {
-            TorrentSummaryRow.MinHeight = 398;
-            TorrentSummaryRow.MaxHeight = 500;
-            TorrentSummaryRow.Height = new GridLength(Math.Clamp(TorrentSummaryRow.ActualHeight, 398, 500));
-            SummaryGrid.ColumnSpacing = 0;
-            SummaryGrid.RowSpacing = 10;
-            SummaryCardsSecondRow.Height = new GridLength(1, GridUnitType.Star);
-            SummaryCardsThirdRow.Height = new GridLength(1, GridUnitType.Star);
-            SummaryCardsFourthRow.Height = new GridLength(1, GridUnitType.Star);
-            SetSummaryCardMargins(TorrentSummaryLayoutMode.SingleColumn);
-
-            SummaryColumn0.Width = new GridLength(1, GridUnitType.Star);
-            SummaryColumn1.Width = new GridLength(0);
-            SummaryColumn2.Width = new GridLength(0);
-            SummaryColumn3.Width = new GridLength(0);
-
-            Grid.SetRow(ActiveSummaryCard, 0);
-            Grid.SetColumn(ActiveSummaryCard, 0);
-            Grid.SetRow(PausedSummaryCard, 1);
-            Grid.SetColumn(PausedSummaryCard, 0);
-            Grid.SetRow(CompletedSummaryCard, 2);
-            Grid.SetColumn(CompletedSummaryCard, 0);
-            Grid.SetRow(SpeedSummaryCard, 3);
-            Grid.SetColumn(SpeedSummaryCard, 0);
-        }
-        else if (mode == TorrentSummaryLayoutMode.TwoColumns)
-        {
-            TorrentSummaryRow.MinHeight = 194;
-            TorrentSummaryRow.MaxHeight = 252;
-            TorrentSummaryRow.Height = new GridLength(Math.Clamp(TorrentSummaryRow.ActualHeight, 194, 252));
-            SummaryGrid.ColumnSpacing = 0;
-            SummaryGrid.RowSpacing = 10;
-            SummaryCardsSecondRow.Height = new GridLength(1, GridUnitType.Star);
-            SummaryCardsThirdRow.Height = new GridLength(0);
-            SummaryCardsFourthRow.Height = new GridLength(0);
-            SetSummaryCardMargins(TorrentSummaryLayoutMode.TwoColumns);
-
-            SummaryColumn0.Width = new GridLength(1, GridUnitType.Star);
-            SummaryColumn1.Width = new GridLength(1, GridUnitType.Star);
-            SummaryColumn2.Width = new GridLength(0);
-            SummaryColumn3.Width = new GridLength(0);
-
-            Grid.SetRow(ActiveSummaryCard, 0);
-            Grid.SetColumn(ActiveSummaryCard, 0);
-            Grid.SetRow(PausedSummaryCard, 0);
-            Grid.SetColumn(PausedSummaryCard, 1);
-            Grid.SetRow(CompletedSummaryCard, 1);
-            Grid.SetColumn(CompletedSummaryCard, 0);
-            Grid.SetRow(SpeedSummaryCard, 1);
-            Grid.SetColumn(SpeedSummaryCard, 1);
-        }
-        else
-        {
-            TorrentSummaryRow.MinHeight = 92;
-            TorrentSummaryRow.MaxHeight = 124;
-            TorrentSummaryRow.Height = new GridLength(Math.Clamp(TorrentSummaryRow.ActualHeight, 92, 124));
-            SummaryGrid.ColumnSpacing = 0;
-            SummaryGrid.RowSpacing = 0;
-            SummaryCardsSecondRow.Height = new GridLength(0);
-            SummaryCardsThirdRow.Height = new GridLength(0);
-            SummaryCardsFourthRow.Height = new GridLength(0);
-            SetSummaryCardMargins(TorrentSummaryLayoutMode.FourColumns);
-
-            SummaryColumn0.Width = new GridLength(1, GridUnitType.Star);
-            SummaryColumn1.Width = new GridLength(1, GridUnitType.Star);
-            SummaryColumn2.Width = new GridLength(1, GridUnitType.Star);
-            SummaryColumn3.Width = new GridLength(1, GridUnitType.Star);
-
-            Grid.SetRow(ActiveSummaryCard, 0);
-            Grid.SetColumn(ActiveSummaryCard, 0);
-            Grid.SetRow(PausedSummaryCard, 0);
-            Grid.SetColumn(PausedSummaryCard, 1);
-            Grid.SetRow(CompletedSummaryCard, 0);
-            Grid.SetColumn(CompletedSummaryCard, 2);
-            Grid.SetRow(SpeedSummaryCard, 0);
-            Grid.SetColumn(SpeedSummaryCard, 3);
-        }
-    }
-
-    private void SetSummaryCardMargins(TorrentSummaryLayoutMode mode)
-    {
-        var halfGap = 5;
-
-        switch (mode)
-        {
-            case TorrentSummaryLayoutMode.FourColumns:
-                ActiveSummaryCard.Margin = new Thickness(0, 0, halfGap, 0);
-                PausedSummaryCard.Margin = new Thickness(halfGap, 0, halfGap, 0);
-                CompletedSummaryCard.Margin = new Thickness(halfGap, 0, halfGap, 0);
-                SpeedSummaryCard.Margin = new Thickness(halfGap, 0, 0, 0);
-                break;
-
-            case TorrentSummaryLayoutMode.TwoColumns:
-                ActiveSummaryCard.Margin = new Thickness(0, 0, halfGap, 0);
-                PausedSummaryCard.Margin = new Thickness(halfGap, 0, 0, 0);
-                CompletedSummaryCard.Margin = new Thickness(0, 0, halfGap, 0);
-                SpeedSummaryCard.Margin = new Thickness(halfGap, 0, 0, 0);
-                break;
-
-            case TorrentSummaryLayoutMode.SingleColumn:
-                ActiveSummaryCard.Margin = new Thickness(0);
-                PausedSummaryCard.Margin = new Thickness(0);
-                CompletedSummaryCard.Margin = new Thickness(0);
-                SpeedSummaryCard.Margin = new Thickness(0);
-                break;
-        }
-    }
-
-    private void ApplyHeaderLayout(bool isCompact)
-    {
-        if (_isHeaderCompact == isCompact)
-            return;
-
-        _isHeaderCompact = isCompact;
-
-        if (isCompact)
-        {
-            Grid.SetRow(ToolbarSurface, 1);
-            Grid.SetColumn(ToolbarSurface, 0);
-            Grid.SetColumnSpan(ToolbarSurface, 2);
-            ToolbarSurface.HorizontalAlignment = HorizontalAlignment.Left;
-            ToolbarSurface.Margin = new Thickness(0, 10, 0, 0);
-        }
-        else
-        {
-            Grid.SetRow(ToolbarSurface, 0);
-            Grid.SetColumn(ToolbarSurface, 1);
-            Grid.SetColumnSpan(ToolbarSurface, 1);
-            ToolbarSurface.HorizontalAlignment = HorizontalAlignment.Right;
-            ToolbarSurface.Margin = new Thickness(0);
-        }
-    }
-
-    private void ApplyTableLayout(bool isCompact, bool hideHeader)
-    {
-        if (_isTableCompact == isCompact)
-        {
-            TorrentListHeaderRow.Height = hideHeader ? new GridLength(0) : new GridLength(38);
-            TorrentListHeader.Visibility = hideHeader ? Visibility.Collapsed : Visibility.Visible;
-            return;
-        }
-
-        _isTableCompact = isCompact;
-
-        var secondaryVisibility = isCompact ? Visibility.Collapsed : Visibility.Visible;
-        var secondaryWidth = isCompact ? 0 : 96;
-
-        HeaderDownloadColumn.Width = new GridLength(secondaryWidth);
-        HeaderUploadColumn.Width = new GridLength(secondaryWidth);
-        HeaderDownloadPanel.Visibility = secondaryVisibility;
-        HeaderUploadPanel.Visibility = secondaryVisibility;
-
-        HeaderStateColumn.Width = isCompact ? new GridLength(0) : new GridLength(102);
-        HeaderStateText.Visibility = secondaryVisibility;
-
-        HeaderSizeColumn.Width = isCompact ? new GridLength(74) : new GridLength(80);
-        HeaderProgressColumn.Width = isCompact ? new GridLength(82) : new GridLength(102);
-        TorrentListHeaderRow.Height = hideHeader ? new GridLength(0) : new GridLength(38);
-        TorrentListHeader.Visibility = hideHeader ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void TorrentDetailsSplitter_PointerEntered(object sender, PointerRoutedEventArgs e)
+    private void Splitter_Enter(object sender, PointerRoutedEventArgs e)
     {
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
+        Splitter.Background = (Brush)Microsoft.UI.Xaml.Application.Current.Resources["TransferDown"];
     }
 
-    private void TorrentDetailsSplitter_PointerExited(object sender, PointerRoutedEventArgs e)
+    private void Splitter_Exit(object sender, PointerRoutedEventArgs e)
     {
         ProtectedCursor = null;
+        Splitter.Background = (Brush)Microsoft.UI.Xaml.Application.Current.Resources["WorkspaceBorder"];
     }
 
-    private void TorrentSummarySplitter_PointerEntered(object sender, PointerRoutedEventArgs e)
+    private void ClosePanel_Click(object sender, RoutedEventArgs args) { _state.PanelClosed = true; ApplyLayout(); }
+    private void Details_Click(object sender, RoutedEventArgs args) { _state.PanelClosed = false; ApplyLayout(); }
+    private void More_Click(object sender, RoutedEventArgs args)
     {
-        ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeNorthSouth);
+        if (ViewModel.SelectedTorrent is { } item) Frame.Navigate(typeof(TorrentDetailsPage), item);
     }
 
-    private void TorrentSummarySplitter_PointerExited(object sender, PointerRoutedEventArgs e)
+    private void DoubleTappedItem(object sender, DoubleTappedRoutedEventArgs args)
     {
-        ProtectedCursor = null;
+        if (args.OriginalSource is FrameworkElement { DataContext: TorrentItemViewModel }) More_Click(sender, args);
     }
 
-    private enum TorrentPageLayoutMode
+    private void RightTappedItem(object sender, RightTappedRoutedEventArgs args)
     {
-        Unset,
-        Wide,
-        Medium,
-        Narrow
+        if (args.OriginalSource is not FrameworkElement { DataContext: TorrentItemViewModel item }) return;
+        if (!TorrentList.SelectedItems.Contains(item)) TorrentList.SelectedItem = item;
+        var menu = new MenuFlyout();
+        void Add(string title, RoutedEventHandler handler, AppBarButton action)
+        {
+            var command = new MenuFlyoutItem { Text = title, IsEnabled = action.IsEnabled, Icon = new FontIcon { Glyph = ((FontIcon)action.Icon).Glyph } };
+            command.Click += handler;
+            menu.Items.Add(command);
+        }
+        Add("Старт", Start_Click, StartButton);
+        Add("Пауза", Pause_Click, PauseButton);
+        Add("Открыть папку", Folder_Click, FolderButton);
+        Add("Подробнее", More_Click, MoreItem);
+        Add("Повторить", Retry_Click, RetryItem);
+        Add("Удаление…", Remove_Click, RemoveItem);
+        menu.ShowAt(TorrentList, args.GetPosition(TorrentList));
+        args.Handled = true;
     }
 
-    private enum TorrentSummaryLayoutMode
+    private async Task ChangeRunningAsync(bool start)
     {
-        Unset,
-        FourColumns,
-        TwoColumns,
-        SingleColumn
+        if (_busy) return;
+        _busy = true;
+        UpdateButtons();
+        try
+        {
+            foreach (var item in Selected)
+            {
+                var command = start ? item.StartCommand : item.PauseCommand;
+                if (command.CanExecute(null)) await command.ExecuteAsync(null);
+            }
+        }
+        finally { _busy = false; UpdateButtons(); }
+    }
+
+    private async void Start_Click(object sender, RoutedEventArgs args) => await ChangeRunningAsync(true);
+    private async void Pause_Click(object sender, RoutedEventArgs args) => await ChangeRunningAsync(false);
+    private void Folder_Click(object sender, RoutedEventArgs args) => ViewModel.SelectedTorrent?.OpenFolderCommand.Execute(null);
+    private void Retry_Click(object sender, RoutedEventArgs args)
+    {
+        foreach (var t in Selected.Where(t => t.CanRetry)) t.RetryCommand.Execute(null);
+    }
+
+    private async void Remove_Click(object sender, RoutedEventArgs args)
+    {
+        var targets = Selected;
+        if (_busy || targets.Length == 0) return;
+        _busy = true;
+        UpdateButtons();
+        try
+        {
+            var deletion = DesktopServices.GetService<ITorrentContentDeletion>();
+            var target = targets.Length == 1 ? targets[0] : null;
+            TorrentContentDeletionReport? report = null;
+            string? reportError = null;
+            if (target is not null)
+            {
+                try { report = await deletion.GetReportAsync(target.Id); }
+                catch (Exception ex) { reportError = ex.Message; }
+            }
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot, Title = "Удаление раздачи",
+                Content = new TextBlock
+                {
+                    Text = (targets.Length == 1 ? targets[0].Name : $"Выбрано {targets.Length}") +
+                        "\nПри удалении из списка скачанные файлы останутся на диске." +
+                        (reportError is null ? "" : "\nОтчёт об удалении недоступен. " + reportError),
+                    TextWrapping = TextWrapping.Wrap
+                },
+                PrimaryButtonText = "Убрать из списка", CloseButtonText = "Отмена", DefaultButton = ContentDialogButton.Close,
+                SecondaryButtonText = target is null || reportError is not null ? ""
+                    : report is null ? "Удалить с содержимым…" : "Отчёт об удалении"
+            };
+            var choice = await dialog.ShowAsync();
+            if (choice == ContentDialogResult.Primary)
+            {
+                foreach (var item in targets.Where(t => ViewModel.Torrents.Contains(t)))
+                    await item.RemoveCommand.ExecuteAsync(null);
+            }
+            else if (choice == ContentDialogResult.Secondary && target is not null)
+            {
+                if (report is null)
+                {
+                    var root = XamlRoot;
+                    var owner = DesktopServices.GetService<IAppShellLifecycle>().CurrentWindow;
+                    var preview = await Task.Run(() => deletion.PrepareAsync(target.Id));
+                    if (XamlRoot != root || owner is null || !ViewModel.Torrents.Contains(target)) return;
+                    var paths = preview.Items.Select(file => (file.Path, file.Length)).ToArray();
+                    if (!await DeleteTorrentFilesDialog.ConfirmAsync(owner, root, target.Name, paths)) return;
+                    report = await Task.Run(() => deletion.ConfirmAsync(preview.Token));
+                }
+                await ShowDeletionReportAsync(report);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (XamlRoot is { } root)
+            {
+                var error = new ContentDialog
+                {
+                    XamlRoot = root, Title = "Удаление недоступно", Content = new TextBlock
+                    { Text = ex.Message, TextWrapping = TextWrapping.Wrap }, CloseButtonText = "Закрыть"
+                };
+                await error.ShowAsync();
+            }
+        }
+        finally { _busy = false; UpdateButtons(); }
+    }
+
+    private async Task ShowDeletionReportAsync(TorrentContentDeletionReport report)
+    {
+        if (XamlRoot is not { } root) return;
+        var removed = report.Files.Count(file => file.State == TorrentContentDeletionFileState.Removed);
+        var details = string.Join("\n\n", report.Files.Select(file => $"{file.Path}\n{file.State switch
+        {
+            TorrentContentDeletionFileState.Removed => "Удалён",
+            TorrentContentDeletionFileState.Failed => file.Error ?? "Не удалось удалить",
+            _ => "Удаление не подтверждено"
+        }}"));
+        var heading = new TextBlock
+        {
+            Text = $"Удалено файлов: {removed} из {report.Files.Count}." + (report.Error is { } error ? "\n" + error : ""),
+            TextWrapping = TextWrapping.Wrap
+        };
+        var list = new ScrollViewer { MaxHeight = 240, Content = new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap } };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root, Title = "Результат удаления", CloseButtonText = "Закрыть",
+            Content = new StackPanel { Spacing = 12, Children = { heading, list } }
+        };
+        await dialog.ShowAsync();
+    }
+
+    public void ShowAddMenu()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            var menu = new MenuFlyout();
+            menu.Items.Add(new MenuFlyoutItem { Text = "Выбрать файл .torrent", Command = ViewModel.PickTorrentCommand });
+            var magnet = new MenuFlyoutItem { Text = "Magnet-ссылка" };
+            magnet.Click += Magnet_Click;
+            menu.Items.Add(magnet);
+            menu.ShowAt(AddButton);
+        });
+    }
+
+    private void Add_Click(object sender, RoutedEventArgs args) => ShowAddMenu();
+    private async void Magnet_Click(object sender, RoutedEventArgs args)
+    {
+        var box = new Microsoft.UI.Xaml.Controls.TextBox { PlaceholderText = "magnet:?xt=…", AcceptsReturn = false };
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "Добавить magnet-ссылку", Content = box,
+            PrimaryButtonText = "Далее", CloseButtonText = "Отмена", IsPrimaryButtonEnabled = false };
+        box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = box.Text.Trim().StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase);
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary) await ViewModel.AddMagnet(box.Text.Trim(), default);
+    }
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy;
+    }
+
+    private async void OnDrop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var deferral = e.GetDeferral();
+        try
+        {
+            var paths = (await e.DataView.GetStorageItemsAsync()).OfType<Windows.Storage.StorageFile>()
+                .Where(f => f.FileType.Equals(".torrent", StringComparison.OrdinalIgnoreCase)).Select(f => f.Path).ToArray();
+            foreach (var path in paths) await ViewModel.AddTorrentFileAsync(path, default);
+        }
+        catch (Exception ex) { ViewModel.StatusText = $"Не удалось прочитать файл: {ex.Message}"; }
+        finally { deferral.Complete(); }
     }
 }

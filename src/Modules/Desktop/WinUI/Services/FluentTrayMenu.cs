@@ -22,7 +22,7 @@ internal sealed partial class FluentTrayMenu : IDisposable
     private bool _visible;
     private bool _disposed;
 
-    public FluentTrayMenu(Action open, Action pause, Action resume, Action exit, Action<Exception> failed)
+    public FluentTrayMenu(Action open, Action add, Action pause, Action resume, Action settings, Action exit, Action<Exception> failed)
     {
         _failed = failed;
         _root = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
@@ -50,12 +50,14 @@ internal sealed partial class FluentTrayMenu : IDisposable
         _speeds = new MenuFlyoutItem { IsEnabled = false };
         _flyout.Items.Add(_speeds);
         _flyout.Items.Add(new MenuFlyoutSeparator());
-        _flyout.Items.Add(Item("Открыть", "\uE8A7", open));
+        _flyout.Items.Add(Item("Открыть NiTorrent", "\uE8A7", open));
+        _flyout.Items.Add(Item("Добавить торрент", "\uE710", add));
         _pause = Item("Приостановить всё", "\uE769", pause);
         _resume = Item("Продолжить всё", "\uE768", resume);
         _flyout.Items.Add(_pause);
         _flyout.Items.Add(_resume);
         _flyout.Items.Add(new MenuFlyoutSeparator());
+        _flyout.Items.Add(Item("Настройки", "\uE713", settings));
         _flyout.Items.Add(Item("Выход", "\uE7E8", exit));
         _flyout.Closed += OnFlyoutClosed;
         _window.Activated += OnActivated;

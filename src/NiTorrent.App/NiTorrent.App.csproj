@@ -99,6 +99,7 @@
   <ItemGroup>
     <ProjectReference Include="../Modules/Torrents/Infrastructure/NiTorrent.Infrastructure.csproj" />
     <ProjectReference Include="../Modules/Torrents/Engines/MonoTorrent/NiTorrent.Torrents.MonoTorrent.csproj" />
+    <ProjectReference Include="../Modules/Torrents/Engines/Libtorrent/NiTorrent.Torrents.Libtorrent.csproj" />
   </ItemGroup>
   <ItemGroup>
     <AdditionalFiles Update="Views\Settings\TorrentSettingPage.xaml">
